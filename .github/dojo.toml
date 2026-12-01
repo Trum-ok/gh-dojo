@@ -10,6 +10,12 @@ owner = "Trum-ok"
 project = 5
 repos = ["Trum-ok/gh-dojo"]
 
+# A parent (an epic with sub-issues) follows its sub-issues: In progress once
+# one has started, Ready or Done once all are there (#127).
+[parents]
+rollup = true
+active = "In progress"
+
 [labels]
 type_prefix = "type: "       # new --type bug adds "type: bug"; the types are the repo's "type: " labels
 
