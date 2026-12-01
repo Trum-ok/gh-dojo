@@ -1,0 +1,5 @@
+code: 1
+--- stdout
+--- stderr
+error: .github/dojo.toml: parents needs the rollup: [parents] rollup = true
+fix: add [parents] with rollup = true and active = "In progress" to .github/dojo.toml (gh dojo describe shows the statuses)

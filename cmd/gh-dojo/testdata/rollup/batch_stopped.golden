@@ -1,0 +1,8 @@
+code: 5
+--- stdout
+#40 Backlog → In progress
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left
+error: 1 of 3 done; #41: GitHub rejected the token (HTTP 401); #42: not attempted: GitHub rejected the token (HTTP 401)
+re-run the same command to retry #41, #42: it skips the issues done
+fix: gh auth refresh -s project

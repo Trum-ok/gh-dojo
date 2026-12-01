@@ -41,6 +41,11 @@ type Lookup struct {
 	// them (sub_issues = "warn" or "deny"): one beyond the window would
 	// count as unresolved.
 	AllSubIssues bool
+	// SubIssueReasons reads all of the issue's sub-issues, as AllSubIssues
+	// does, each with why it was closed (Link.StateReason), for the parent
+	// rollup: a sub-issue closed as not planned or a duplicate does not
+	// count.
+	SubIssueReasons bool
 	// Links are issues to read for blocked-by links (see Links), such as
 	// the issue --by names for blockers = "link".
 	Links Links
@@ -57,7 +62,7 @@ type Lookup struct {
 // Empty reports whether there is nothing to look up.
 func (l Lookup) Empty() bool {
 	return len(l.Labels) == 0 && l.User == "" && !l.Viewer && !l.AllLabels && !l.AssigneeIDs && !l.AllBlockers &&
-		!l.AllSubIssues && len(l.Links) == 0 && l.Original == nil && l.Milestone == ""
+		!l.AllSubIssues && !l.SubIssueReasons && len(l.Links) == 0 && l.Original == nil && l.Milestone == ""
 }
 
 // links are the issues the lookup reads as links: Links, then Original.
@@ -159,6 +164,14 @@ var (
 	allSubIssuesWindow = "subIssues(first: " + strconv.Itoa(MaxSubIssues) + ")"
 )
 
+// subIssuesSelection is the whole sub-issues selection of cardSelection;
+// Lookup.SubIssueReasons replaces it with subIssueReasonsSelection, which
+// reads all of them and why each was closed. The link fragment itself is
+// left alone: every card reads it.
+const subIssuesSelection = subIssuesWindow + " { totalCount nodes { ...link } }"
+
+var subIssueReasonsSelection = allSubIssuesWindow + " { totalCount nodes { ...link stateReason(enableDuplicate: true) } }"
+
 // The parts of cardQuery a Lookup extends.
 const (
 	cardHead = `query IssueCard($owner: String!, $repo: String!, $number: Int!, $comments: Int!, $status: String!`
@@ -248,7 +261,10 @@ func (l Lookup) widen(s string) string {
 	if l.AllBlockers {
 		s = strings.Replace(s, blockersWindow, allBlockersWindow, 1)
 	}
-	if l.AllSubIssues {
+	switch {
+	case l.SubIssueReasons:
+		s = strings.Replace(s, subIssuesSelection, subIssueReasonsSelection, 1)
+	case l.AllSubIssues:
 		s = strings.Replace(s, subIssuesWindow, allSubIssuesWindow, 1)
 	}
 	return s

@@ -209,6 +209,9 @@ func (b *githubBackend) issueState(ctx context.Context, v config.Verb, lookup is
 			is.UnresolvedSubIssues, is.UnreadSubIssues = unresolvedLinks(card, card.SubIssues, card.UnresolvedSubIssues(cfg.Statuses.Resolved), def)
 		}
 	}
+	if v.Rollup {
+		is.SubIssues, is.UnreadSubIssues = rollupSubIssues(card, def)
+	}
 	if lookup.Original != nil {
 		if is.Original, failed, err = originalIssue(v, card, def); failed != nil || err != nil {
 			return workflow.Issue{}, failed, err
@@ -386,6 +389,30 @@ func unresolvedLinks(c *issue.Card, all graph.Page[issue.Link], unresolved []iss
 	return out, max(0, all.TotalCount-len(all.Nodes))
 }
 
+// rollupSubIssues are the card's sub-issues as the parent rollup counts
+// them, named relative to def, and how many were not read (withheld from
+// the token, or beyond GitHub's 100).
+func rollupSubIssues(c *issue.Card, def issue.Repo) ([]workflow.SubIssue, int) {
+	out := make([]workflow.SubIssue, 0, len(c.SubIssues.Nodes))
+	for _, l := range c.SubIssues.Nodes {
+		out = append(out, workflow.SubIssue{
+			Ref: linkRef(c, l, def), OnBoard: l.OnBoard, Status: l.Status, StatusUnknown: l.StatusUnknown != "",
+			Closed: l.Closed(), StateReason: closeReason(l.Closed(), l.StateReason),
+		})
+	}
+	return out, max(0, c.SubIssues.TotalCount-len(c.SubIssues.Nodes))
+}
+
+// closeReason is GitHub's stateReason of an issue as a config close
+// reason: "completed", "not_planned", "duplicate"; "" for an open issue,
+// or one whose reason is unknown.
+func closeReason(closed bool, reason string) string {
+	if !closed || reason == "REOPENED" {
+		return ""
+	}
+	return strings.ToLower(reason)
+}
+
 // verbLookup is what the effects of v, run with a, need looked up with
 // the card: the IDs of its labels, of the user it assigns (from the
 // config or --assignee), and the open milestones for the one it sets (from
@@ -404,6 +431,9 @@ func verbLookup(v config.Verb, a workflow.Args) issue.Lookup {
 		AllBlockers:  v.ChecksBlockers(),
 		AllSubIssues: v.ChecksSubIssues(),
 		Viewer:       v.Unassign == config.Me,
+		// The rollup reads a parent's sub-issues all, with why each was
+		// closed (rollupSubIssues).
+		SubIssueReasons: v.Rollup,
 	}
 	login := v.Assign
 	if v.AssignArg {

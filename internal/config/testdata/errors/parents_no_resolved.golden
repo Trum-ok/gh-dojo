@@ -1,0 +1,2 @@
+error: .github/dojo.toml: parents.rollup = true needs statuses.resolved: the statuses a parent takes once its sub-issues are done
+fix: set statuses.resolved, like ["Ready", "Done"]

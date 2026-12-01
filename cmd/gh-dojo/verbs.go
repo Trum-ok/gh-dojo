@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -197,25 +198,35 @@ func runVerb(cmd *cobra.Command, cfg *config.Config, v config.Verb, ref issue.Re
 	for _, w := range plan.Warnings {
 		render.Warn(cmd.ErrOrStderr(), "%s", w)
 	}
+	// The parents the rollup moves are printed under the issue's line.
+	ru := newRollup(cfg, be, def, dryRun, cmd.ErrOrStderr())
+	var parentLines bytes.Buffer
 	if dryRun {
-		return emit(cmd, card.json(verbJSON(v.Name, repo, true, []*batch.Item{it})), func(w io.Writer) {
+		parents := ru.run(ctx, itemChildren([]*batch.Item{it}, true), itemRefs([]*batch.Item{it}), &parentLines, false)
+		return emitResult(cmd, card.json(verbJSON(v.Name, repo, true, []*batch.Item{it})).withParents(parents, repo), func(w io.Writer) {
 			fmt.Fprintln(w, plan.DryRun())
+			_, _ = w.Write(parentLines.Bytes())
 			card.write(w, true, false)
-		})
+		}, withRollupErr(nil, parents, false))
 	}
 	if it.Err = plan.Unconfirmed(); it.Err != nil {
 		return emitResult(cmd, card.json(verbJSON(v.Name, repo, false, []*batch.Item{it})), card.alone(false), it.Err)
 	}
 	it.Err = run.ApplyFresh(ctx, be, func() (*workflow.Plan, error) { return readPlan(ctx, be, engine, v, ref, args) })
+	var parents []*parentRun
+	if it.Err == nil {
+		parents = ru.run(ctx, itemChildren([]*batch.Item{it}, false), itemRefs([]*batch.Item{it}), &parentLines, false)
+	}
 	// A partial write prints what it applied as JSON; its text is the error.
-	return emitWrite(cmd, card.json(verbJSON(v.Name, repo, false, []*batch.Item{it})), func(w io.Writer) {
+	return emitWrite(cmd, card.json(verbJSON(v.Name, repo, false, []*batch.Item{it})).withParents(parents, repo), func(w io.Writer) {
 		if it.Err != nil {
 			card.write(w, false, it.Wrote())
 			return
 		}
 		fmt.Fprintln(w, run.Applied().Confirm())
+		_, _ = w.Write(parentLines.Bytes())
 		card.write(w, true, it.Wrote())
-	}, it.Err, it.Wrote())
+	}, withRollupErr(it.Err, parents, it.Wrote()), it.Wrote() || parentsWrote(parents))
 }
 
 // verbBackend checks the arguments of verb v on the issues named, as

@@ -1,0 +1,2 @@
+error: .github/dojo.toml: parents.rollup = true needs parents.active: the status a parent shows while its sub-issues are partly done
+fix: add active = "In progress" under [parents]

@@ -1,0 +1,4 @@
+code: 0
+--- stdout
+{"schema_version":1,"error":null,"default_repo":"acme/shop","fix":false,"dry_run":true,"checked":2,"parents":[{"number":40,"repo":"acme/shop","title":"Checkout","outcome":"planned","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[],"in_place":[],"needs_yes":false,"warnings":[],"error":null,"card":null,"of":[]}]}
+--- stderr

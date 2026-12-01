@@ -1,0 +1,5 @@
+code: 0
+--- stdout
+#41 Ready → Done, closed as completed
+#40 Ready → Done, closed as completed (parent of #41)
+--- stderr

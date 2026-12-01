@@ -420,6 +420,16 @@ func (d *agentDoc) statuses(w *mdWriter) {
 	if slices.ContainsFunc(d.cfg.Verbs, config.Verb.ChecksSubIssues) {
 		items = append(items, "A sub-issue is resolved, or not, by the same rule.")
 	}
+	if p := d.cfg.Parents; p.Rollup {
+		to := code(p.Active) + " once one has started"
+		if len(st.Resolved) > 0 {
+			to += "; once every one is in " + strings.Join(codeEach(st.Resolved), " or ") +
+				", to the earliest of these any of them is in"
+		}
+		items = append(items, "A parent (an issue with sub-issues) follows its sub-issues: every verb, `gh dojo new --parent` "+
+			"and `gh dojo release` move it after them, in a line ending `(parent of #41)`: to "+to+". "+
+			"Do not move a parent yourself; run the verbs on its sub-issues.")
+	}
 	w.heading(1, "Lifecycle")
 	if path, verbs, skip := d.lifecycle(); len(path) > 1 {
 		steps := make([]string, len(path))
@@ -633,13 +643,18 @@ func (d *agentDoc) writing(w *mdWriter) {
 		more = "`--area <area>`, " + more
 	}
 	w.heading(1, "Creating and linking issues")
+	parent := "An existing issue becomes a sub-issue with `gh issue edit N --parent M`."
+	if cfg.Parents.Rollup {
+		parent = "An existing issue becomes a sub-issue with `gh issue edit N --parent M`; then run " +
+			"`gh dojo parents --fix`, which moves the parent to follow its sub-issues."
+	}
 	items := []string{
 		"`gh dojo new \"<title>\" --type " + typ + " --body \"…\"`: the issue, its labels, the board" + status +
 			", in one command; a long body: `--body-file <file>`, or `--body-file -` for stdin. Also " + more +
 			", each checked before anything is created." + types,
 		"`gh dojo comment N \"text\"`: a comment without changing the status.",
 		"`gh dojo block N --by M` / `gh dojo unblock N --by M`: add or remove a blocked-by link without changing " +
-			"the status. An existing issue becomes a sub-issue with `gh issue edit N --parent M`.",
+			"the status. " + parent,
 	}
 	switch kw := keywordExample(cfg.Release.Keywords); {
 	case !d.hasCommand("release"):

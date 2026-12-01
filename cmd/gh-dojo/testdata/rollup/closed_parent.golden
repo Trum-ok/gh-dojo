@@ -1,0 +1,6 @@
+code: 0
+--- stdout
+#41 Backlog → In progress
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left
+warning: #40 is closed; its sub-issues say In progress: reopen it to have it follow them (parent of #41)

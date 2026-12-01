@@ -140,6 +140,16 @@ type Issue struct {
 	UnresolvedSubIssues []Blocker
 	UnreadSubIssues     int
 
+	// Parent is the issue this one is a sub-issue of, as "owner/repo#12"
+	// whatever the default repository; "" for none. ParentHidden says it
+	// has one the token cannot see. The parent rollup reads them.
+	Parent       string
+	ParentHidden bool
+	// SubIssues are all of the issue's sub-issues, read for the rollup's
+	// own verb (config.Verb.Rollup) only; UnreadSubIssues then counts
+	// those not read.
+	SubIssues []SubIssue
+
 	// ByIssues are the issues --by names, in order, read for a verb with
 	// blockers = "link" when --by is an issue reference or a
 	// comma-separated list of them; empty otherwise, and then --by is only
@@ -312,14 +322,20 @@ type Engine struct {
 	// effect's days are dates in it. UTC when nil.
 	Location *time.Location
 	// Verbs are the config's verbs: a refuse_labels refusal names the
-	// verbs that remove the label. May be nil.
+	// verbs that remove the label; the parent rollup takes the sprint
+	// rule of the verb that moves an issue where it moves a parent. May be
+	// nil.
 	Verbs []config.Verb
+	// Resolved are the resolved statuses (statuses.resolved), and Parents
+	// the [parents] rules: the parent rollup's.
+	Resolved []string
+	Parents  config.Parents
 }
 
 // New returns an Engine with the rules of c.
 func New(c *config.Config) *Engine {
 	return &Engine{Initial: c.Statuses.Initial, Final: c.Statuses.Final, Session: c.Session,
-		Location: c.Board.Location, Verbs: c.Verbs}
+		Location: c.Board.Location, Verbs: c.Verbs, Resolved: c.Statuses.Resolved, Parents: c.Parents}
 }
 
 // byNumberRE matches an issue reference given to --by: "12" or "#12".

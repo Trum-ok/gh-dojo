@@ -1,0 +1,1 @@
+error: .github/dojo.toml:11: parents.rollup: wrong type: got string, want boolean

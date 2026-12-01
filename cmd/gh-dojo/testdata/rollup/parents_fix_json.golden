@@ -1,0 +1,4 @@
+code: 0
+--- stdout
+{"schema_version":1,"error":null,"default_repo":"acme/shop","fix":true,"dry_run":false,"checked":2,"parents":[{"number":40,"repo":"acme/shop","title":"Checkout","outcome":"applied","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[{"op":"set_status","from":"Backlog","to":"In progress"}],"in_place":[],"needs_yes":false,"warnings":[],"error":null,"card":null,"of":[]},{"number":30,"repo":"acme/shop","title":"Payments","outcome":"applied","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[{"op":"set_status","from":"Backlog","to":"In progress"}],"in_place":[],"needs_yes":false,"warnings":[],"error":null,"card":null,"of":["acme/shop#40"]}]}
+--- stderr

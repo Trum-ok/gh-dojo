@@ -167,7 +167,8 @@ func TestAgentInstall(t *testing.T) {
 func TestAgentConfigs(t *testing.T) {
 	for name, cfg := range map[string]string{"kanban": dojoConfig, "custom": customConfig, "no_preset": noPresetConfig,
 		"milestone": milestoneDojoConfig, "suffix": dojoConfig + "\n[release]\nsuffix = true\n",
-		"shipped": dojoConfig + "\n" + shippedVerb} {
+		"shipped": dojoConfig + "\n" + shippedVerb,
+		"parents": dojoConfig + "\n[parents]\nrollup = true\nactive = \"In progress\"\n"} {
 		t.Run(name, func(t *testing.T) {
 			dir := withRepo(t, cfg, nil)
 			if code, out := runOut("agent", "install"); code != render.ExitOK {

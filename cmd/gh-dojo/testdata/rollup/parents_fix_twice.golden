@@ -1,0 +1,8 @@
+code: 0
+--- stdout
+dry run: rollup #40 "Checkout"
+  status: Backlog → In progress
+dry run: rollup #30 "Payments" (parent of #40)
+  status: Backlog → In progress
+dry run: 2 parents would move, of 2 checked
+--- stderr

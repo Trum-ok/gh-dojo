@@ -78,6 +78,7 @@ type Config struct {
 	Board    Board
 	Fields   map[string]string // logical name → board field name: "status", and "sprint" when set
 	Statuses Statuses
+	Parents  Parents
 	Labels   Labels
 	Session  Session
 	Verbs    []Verb // preset verbs in preset order, then the repo's own in file order
@@ -214,6 +215,22 @@ type Statuses struct {
 	// resolved whatever its status. The same rule resolves a sub-issue
 	// for the sub_issues check.
 	Resolved []string
+}
+
+// Parents is the [parents] table: the rollup that moves a parent issue
+// after its sub-issues.
+type Parents struct {
+	// Rollup says gh-dojo moves a parent after every change to one of its
+	// sub-issues: to the earliest status of statuses.resolved its counted
+	// sub-issues are in once all are resolved, to Active once one has
+	// started, else not at all (see workflow.Engine.Rollup).
+	Rollup bool
+	// Active is the status of a parent whose sub-issues are partly done;
+	// set whenever Rollup is.
+	Active string
+	// Idle are statuses that, like statuses.initial, mean a sub-issue has
+	// not started (such as "Inbox").
+	Idle []string
 }
 
 // Agents gh dojo agent install writes instructions for: a Claude Code
@@ -366,6 +383,12 @@ type Verb struct {
 	// the issue's unresolved sub-issues (see Statuses.Resolved), as for
 	// blockers; "" does not.
 	SubIssues string
+
+	// Rollup marks the verb gh-dojo builds to move a parent after its
+	// sub-issues (see Parents); never set from the config. Reading an issue
+	// for it reads all of its sub-issues, with why each closed one was
+	// closed.
+	Rollup bool
 }
 
 // ChecksBlockers reports whether the verb checks the issue's unresolved
@@ -642,7 +665,8 @@ func (c *Config) FieldNames() []string {
 }
 
 // StatusRefs lists every status the config names, in a stable order:
-// statuses.initial, statuses.final, statuses.resolved, then each verb's to,
+// statuses.initial, statuses.final, statuses.resolved, parents.active,
+// parents.idle, then each verb's to,
 // from and the status of iteration = "by_status_date:<status>". A status
 // named in several places appears once per place, so a check against the
 // board can point at the exact key.
@@ -656,6 +680,12 @@ func (c *Config) StatusRefs() []StatusRef {
 	}
 	for _, s := range c.Statuses.Resolved {
 		refs = append(refs, StatusRef{s, "statuses.resolved"})
+	}
+	if c.Parents.Active != "" {
+		refs = append(refs, StatusRef{c.Parents.Active, "parents.active"})
+	}
+	for _, s := range c.Parents.Idle {
+		refs = append(refs, StatusRef{s, "parents.idle"})
 	}
 	for _, v := range c.Verbs {
 		if v.To != "" {

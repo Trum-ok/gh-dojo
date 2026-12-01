@@ -22,6 +22,7 @@ type rawFile struct {
 	Board    rawBoard            `toml:"board"`
 	Fields   map[string]string   `toml:"fields"`
 	Statuses rawStatuses         `toml:"statuses"`
+	Parents  rawParents          `toml:"parents"`
 	Labels   rawLabels           `toml:"labels"`
 	Session  rawSession          `toml:"session"`
 	Verbs    map[string]*rawVerb `toml:"verbs"`
@@ -43,6 +44,12 @@ type rawStatuses struct {
 	Initial  *string   `toml:"initial"`
 	Final    *[]string `toml:"final"`
 	Resolved *[]string `toml:"resolved"`
+}
+
+type rawParents struct {
+	Rollup *bool     `toml:"rollup"`
+	Active *string   `toml:"active"`
+	Idle   *[]string `toml:"idle"`
 }
 
 type rawLabels struct {
@@ -179,10 +186,11 @@ func tomlKeys[T any]() []string {
 
 // Allowed keys per table, in documentation order.
 var (
-	topKeys      = []string{"version", "preset", "board", "fields", "statuses", "labels", "session", "verbs", "agent", "release"}
+	topKeys      = []string{"version", "preset", "board", "fields", "statuses", "parents", "labels", "session", "verbs", "agent", "release"}
 	presetKeys   = []string{"version", "fields", "statuses", "labels", "session", "verbs"}
 	boardKeys    = []string{"owner", "project", "repos", "assignee", "timezone"}
 	statusesKeys = []string{"initial", "final", "resolved"}
+	parentsKeys  = tomlKeys[rawParents]()
 	labelsKeys   = []string{"type_prefix", "area_prefix"}
 	sessionKeys  = []string{"env", "link"}
 	agentKeys    = []string{"targets", "notes", "description"}
@@ -396,6 +404,8 @@ func undecodedError(display string, key toml.Key) error {
 			allowed = boardKeys
 		case "statuses":
 			allowed = statusesKeys
+		case "parents":
+			allowed = parentsKeys
 		case "labels":
 			allowed = labelsKeys
 		case "session":

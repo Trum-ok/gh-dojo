@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"slices"
@@ -108,17 +109,30 @@ func newNewCmd() (*cobra.Command, error) {
 			if is == nil { // nothing created
 				return err
 			}
+			// A new open sub-issue may move its parent back (the rollup),
+			// printed under the issue's line.
+			var parents []*parentRun
+			var parentLines bytes.Buffer
+			if c, ok := newChild(is, cfg); ok && err == nil {
+				be := &githubBackend{app: a}
+				parents = newRollup(cfg, be, is.Def, o.DryRun, cmd.ErrOrStderr()).
+					run(cmd.Context(), []rollupChild{c}, nil, &parentLines, false)
+			}
+			res := newJSON(is, o.DryRun)
+			res.Parents = toParentsJSON(parents, o.DryRun, is.Def.String())
 			// A run that stopped after creating the issue prints it as JSON
 			// too; its text is the error.
-			return emitWrite(cmd, newJSON(is, o.DryRun), func(w io.Writer) {
+			return emitWrite(cmd, res, func(w io.Writer) {
 				switch {
 				case err != nil:
+					return
 				case o.DryRun:
 					fmt.Fprintln(w, is.DryRunText())
 				default:
 					fmt.Fprintln(w, is.Confirm())
 				}
-			}, err, is.Wrote())
+				_, _ = w.Write(parentLines.Bytes())
+			}, withRollupErr(err, parents, is.Wrote()), is.Wrote() || parentsWrote(parents))
 		},
 	}
 	f := cmd.Flags()
@@ -372,8 +386,32 @@ type newResult struct {
 	// those a resumed issue had; other assignees it has are not listed.
 	Assigned        []string `json:"assigned"`
 	AlreadyAssigned []string `json:"already_assigned"`
+	// Parents are the parents the rollup moved after a new sub-issue, as a
+	// verb's (verbResult.Parents).
+	Parents []parentJSON `json:"parents"`
 	// What stopped a run after the issue existed (exit code 5, or 1 for a
 	// dependency cycle) is the top-level "error": re-run the same command.
+}
+
+// newChild is the issue new created (or would create) under a parent, as
+// the parent's rollup counts it: open, in the status found or set; ok is
+// false without a parent or the rollup.
+func newChild(is *newissue.Issue, cfg *config.Config) (rollupChild, bool) {
+	if is.Parent == nil || !cfg.Parents.Rollup {
+		return rollupChild{}, false
+	}
+	name := "the new issue"
+	if is.Number != 0 {
+		name = issue.Ref{Repo: is.Repo, Number: is.Number}.String(is.Def)
+	}
+	status := is.Status
+	if status == "" {
+		status = cfg.Statuses.Initial // set by new, or assumed
+	}
+	return rollupChild{
+		sub:    workflow.SubIssue{Ref: name, OnBoard: true, Status: status},
+		parent: is.Parent.In(is.Def).String(issue.Repo{}),
+	}, true
 }
 
 // newJSON is the issue new created or resumed (dry: would create or
@@ -394,6 +432,7 @@ func newJSON(is *newissue.Issue, dry bool) newResult {
 		BlockedBy: refList(is.Linked, is.Def), AlreadyBlockedBy: refList(is.LinkedFound, is.Def),
 		Parent: parent, ParentSet: is.ParentSet,
 		Assigned: render.OrEmpty(is.Assigned), AlreadyAssigned: render.OrEmpty(is.AssignedFound),
+		Parents: []parentJSON{},
 	}
 }
 
