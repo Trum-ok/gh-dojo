@@ -18,7 +18,11 @@ type verbResult struct {
 	DefaultRepo *string         `json:"default_repo"`
 	DryRun      bool            `json:"dry_run"`
 	Issues      []verbIssueJSON `json:"issues"` // in the order of the arguments
-	Summary     verbSummaryJSON `json:"summary"`
+	// Parents are the parents the rollup ([parents] rollup) moved, would
+	// move in a dry run, left alone with a warning, or failed to move,
+	// lowest first; [] without the rollup. Not in Summary.
+	Parents []parentJSON    `json:"parents"`
+	Summary verbSummaryJSON `json:"summary"`
 }
 
 type verbSummaryJSON struct {
@@ -215,7 +219,8 @@ func inPlaceJSON(p *workflow.Plan, def string) []opJSON {
 // verbJSON is the JSON of verb v run on items of repo ("" when not
 // known); dry for a dry run.
 func verbJSON(v, repo string, dry bool, items []*batch.Item) verbResult {
-	r := verbResult{Verb: v, DefaultRepo: render.OrNull(repo), DryRun: dry, Issues: []verbIssueJSON{}, Summary: verbSummaryJSON{Total: len(items)}}
+	r := verbResult{Verb: v, DefaultRepo: render.OrNull(repo), DryRun: dry, Issues: []verbIssueJSON{}, Parents: []parentJSON{},
+		Summary: verbSummaryJSON{Total: len(items)}}
 	for _, it := range items {
 		is := toVerbIssueJSON(it, dry, repo)
 		switch is.Outcome {
@@ -231,6 +236,13 @@ func verbJSON(v, repo string, dry bool, items []*batch.Item) verbResult {
 		}
 		r.Issues = append(r.Issues, is)
 	}
+	return r
+}
+
+// withParents is r with the parents the rollup read; repo is the default
+// repository.
+func (r verbResult) withParents(parents []*parentRun, repo string) verbResult {
+	r.Parents = toParentsJSON(parents, r.DryRun, repo)
 	return r
 }
 

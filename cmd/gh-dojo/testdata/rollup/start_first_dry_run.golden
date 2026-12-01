@@ -1,0 +1,10 @@
+code: 0
+--- stdout
+dry run: start #41 "Cart page"
+  status: Backlog → In progress
+dry run: rollup #40 "Checkout" (parent of #41)
+  status: Backlog → In progress
+dry run: rollup #30 "Payments" (parent of #40)
+  status: Backlog → In progress
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left

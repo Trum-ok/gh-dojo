@@ -1,6 +1,9 @@
 package board
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestFilterTerms: terms spelled as GitHub reads them (checked against
 // GitHub, #94), and the names and values with no checked spelling refused.
@@ -41,5 +44,17 @@ func TestFilterAnd(t *testing.T) {
 	}
 	if Filter(nil).String() != "" {
 		t.Errorf("empty filter: %q", Filter(nil).String())
+	}
+}
+
+// TestSubIssuesQuery: ItemsOptions.SubIssues, for gh dojo parents, reads
+// how many sub-issues each issue has, with the filter too.
+func TestSubIssuesQuery(t *testing.T) {
+	q := ItemsOptions{SubIssues: true, Filter: Filter{FilterIssues, FilterOpen}.String()}.query()
+	if !strings.Contains(q, subIssuesLine+assigneesLine) {
+		t.Errorf("query does not read subIssuesSummary before the assignees:\n%s", q)
+	}
+	if strings.Contains(ItemsOptions{}.query(), "subIssuesSummary") {
+		t.Error("query without SubIssues reads subIssuesSummary")
 	}
 }

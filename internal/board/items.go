@@ -79,6 +79,10 @@ var sprintItems = strings.NewReplacer(
 		"      }\n      content {\n",
 )
 
+// subIssuesLine reads how many sub-issues an issue has
+// (ItemsOptions.SubIssues), before its assignees.
+const subIssuesLine = "          subIssuesSummary { total }\n"
+
 // blockersLine reads an issue's blockers (ItemsOptions.Blockers): their
 // number, state and repository. It is one more connection per issue, so
 // the request count stays ceil(items/100).
@@ -123,6 +127,9 @@ type ItemsOptions struct {
 	// Places also reads each blocker's place on the board (Blocker.Place),
 	// so the items read need not include the blockers. Needs Blockers.
 	Places bool
+	// SubIssues reads how many sub-issues each issue has (Item.SubIssues),
+	// for gh dojo parents.
+	SubIssues bool
 	// Filter reads only the items it matches (see Filter), in board
 	// order; "" reads every item.
 	Filter string
@@ -143,6 +150,9 @@ func (o ItemsOptions) query() string {
 		q = placeItems.Replace(q)
 	case o.Blockers:
 		q = blockerItems.Replace(q)
+	}
+	if o.SubIssues {
+		q = strings.Replace(q, assigneesLine, subIssuesLine+assigneesLine, 1)
 	}
 	if o.Filter != "" {
 		q = filterItems.Replace(q)
@@ -191,6 +201,9 @@ type Item struct {
 	// only, up to BlockersWindow. TotalCount also counts the blockers the
 	// token cannot see, which are not in Nodes.
 	BlockedBy graph.Page[Blocker]
+	// SubIssues is how many sub-issues the issue has, read with
+	// ItemsOptions.SubIssues only.
+	SubIssues int
 	// Incomplete is set when GitHub withheld part of the item, such as its
 	// labels or a blocker (Items.Incomplete for any item).
 	Incomplete bool
@@ -385,6 +398,9 @@ type itemNode struct {
 			TotalCount int            `json:"totalCount"`
 			Nodes      []*blockerNode `json:"nodes"`
 		} `json:"blockedBy"`
+		SubIssuesSummary *struct {
+			Total int `json:"total"`
+		} `json:"subIssuesSummary"`
 	} `json:"content"`
 }
 
@@ -436,6 +452,9 @@ func (n *itemNode) item(places bool, boardID, statusFieldID string) Item {
 		if a != nil {
 			it.Assignees.Nodes = append(it.Assignees.Nodes, a.Login)
 		}
+	}
+	if s := c.SubIssuesSummary; s != nil {
+		it.SubIssues = s.Total
 	}
 	it.BlockedBy.TotalCount = c.BlockedBy.TotalCount
 	for j, b := range c.BlockedBy.Nodes {

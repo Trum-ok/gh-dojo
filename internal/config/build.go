@@ -42,6 +42,9 @@ func (c *Config) build(r *rawFile) error {
 	if err := c.buildStatuses(r.Statuses); err != nil {
 		return err
 	}
+	if err := c.buildParents(r.Parents); err != nil {
+		return err
+	}
 	if err := c.buildLabels(r.Labels); err != nil {
 		return err
 	}
@@ -222,6 +225,53 @@ func (c *Config) buildStatuses(r rawStatuses) error {
 			return err
 		}
 		c.Statuses.Resolved = *r.Resolved
+	}
+	return nil
+}
+
+// buildParents validates [parents], after [statuses]: with rollup on,
+// active is required and must say "partly done", so it is none of the
+// statuses that read "not started" (initial, idle) or "done" (resolved,
+// final), and statuses.resolved must name the statuses a parent takes once
+// its sub-issues are done.
+func (c *Config) buildParents(r rawParents) error {
+	c.Parents = Parents{Rollup: r.Rollup != nil && *r.Rollup}
+	if r.Active != nil {
+		if err := c.checkName("parents.active", *r.Active); err != nil {
+			return err
+		}
+		c.Parents.Active = *r.Active
+	}
+	if r.Idle != nil {
+		if err := c.checkList("parents.idle", *r.Idle); err != nil {
+			return err
+		}
+		c.Parents.Idle = slices.Clone(*r.Idle)
+	}
+	if !c.Parents.Rollup {
+		return nil
+	}
+	active := c.Parents.Active
+	clash := func(key string) error {
+		return c.Errorf("parents.active %q is also %s: a parent there would look not started or done", active, c.KeyPath(key)).
+			WithFix("set parents.active to the status of work in progress, like \"In progress\"")
+	}
+	switch {
+	case active == "":
+		return c.Errorf("parents.rollup = true needs parents.active: the status a parent shows while its sub-issues are partly done").
+			WithFix(`add active = "In progress" under [parents]`)
+	case len(c.Statuses.Resolved) == 0:
+		return c.Errorf("parents.rollup = true needs %s: the statuses a parent takes once its sub-issues are done",
+			c.KeyPath("statuses.resolved")).
+			WithFix(`set statuses.resolved, like ["Ready", "Done"]`)
+	case SameStatus(active, c.Statuses.Initial):
+		return clash("statuses.initial")
+	case HasStatus(c.Statuses.Resolved, active):
+		return clash("statuses.resolved")
+	case HasStatus(c.Statuses.Final, active):
+		return clash("statuses.final")
+	case HasStatus(c.Parents.Idle, active):
+		return clash("parents.idle")
 	}
 	return nil
 }

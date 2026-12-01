@@ -1,0 +1,6 @@
+code: 5
+--- stdout
+{"schema_version":1,"error":{"exit_code":5,"message":"parent #40 of #41 not moved: connection reset; re-run the same command","allowed":[],"fix":null},"verb":"start","default_repo":"acme/shop","dry_run":false,"issues":[{"number":41,"repo":"acme/shop","title":"Cart page","outcome":"applied","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[{"op":"set_status","from":"Backlog","to":"In progress"}],"in_place":[],"needs_yes":false,"warnings":["no agent session: DOJO_SESSION is not set, so no comment is left"],"error":null,"card":null}],"parents":[{"number":40,"repo":"acme/shop","title":"Checkout","outcome":"failed","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[],"in_place":[],"needs_yes":false,"warnings":[],"error":{"exit_code":4,"message":"connection reset","allowed":[],"fix":null},"card":null,"of":["acme/shop#41"]}],"summary":{"total":1,"done":1,"written":1,"failed":0,"not_attempted":0}}
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left
+error: parent #40 of #41 not moved: connection reset; re-run the same command

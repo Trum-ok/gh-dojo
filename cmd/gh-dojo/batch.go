@@ -32,10 +32,16 @@ func runBatch(cmd *cobra.Command, cfg *config.Config, v config.Verb, refs []issu
 	if err != nil {
 		return err
 	}
+	// The parents the rollup moves are printed after the issues' lines,
+	// before the summary.
+	parents := newRollup(cfg, be, def, dryRun, cmd.ErrOrStderr()).
+		run(cmd.Context(), itemChildren(items, dryRun), itemRefs(items), cmd.OutOrStdout(), jsonMode(cmd))
+	wrote := slices.ContainsFunc(items, (*batch.Item).Wrote)
+	repo := backendRepo(be)
 	// The text was printed issue by issue as it went; JSON comes at the
 	// end, for every issue, also when the summary is an error.
-	return emitWrite(cmd, verbJSON(v.Name, backendRepo(be), dryRun, items), func(io.Writer) {},
-		b.Summary(items, dryRun), slices.ContainsFunc(items, (*batch.Item).Wrote))
+	return emitWrite(cmd, verbJSON(v.Name, repo, dryRun, items).withParents(parents, repo), func(io.Writer) {},
+		withRollupErr(b.Summary(items, dryRun), parents, wrote), wrote || parentsWrote(parents))
 }
 
 // newBatchRun prepares a run of verb v on several issues through be; def

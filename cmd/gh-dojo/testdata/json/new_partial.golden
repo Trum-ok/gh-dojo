@@ -27,7 +27,8 @@ code: 5
   "parent": null,
   "parent_set": false,
   "assigned": [],
-  "already_assigned": []
+  "already_assigned": [],
+  "parents": []
 }
 
 --- stderr

@@ -14,6 +14,7 @@
 | [`agent install`](#agent-install) | Write the process into a skill, an `AGENTS.md` section or Copilot instructions for agents |
 | [`<verb>`](#process-verbs) | The project's process verbs, from the config (`start`, `wait`, …) |
 | [`release`](#release) | Apply a verb to the issues a release includes, found through pull requests and commits |
+| [`parents`](#parents) | Find parents whose status does not follow their sub-issues; `--fix` moves them |
 
 Issues are written `42` or `#42` for the default repository (the first of
 [`board.repos`](configuration.md#board)), and `owner/repo#42` or the issue's URL for any
@@ -207,7 +208,10 @@ Creates an issue, labels it, adds it to the board and sets the initial status
   request); [`show`](#show) lists a parent's sub-issues, and a verb with
   [`sub_issues`](configuration.md#checks) checks them. An existing issue becomes a sub-issue
   with `gh issue edit 15 --parent 40`: gh-dojo has no command for it, since
-  the link changes no status. A parent with 100 sub-issues, GitHub's limit,
+  the link changes no status. With [`[parents] rollup`](configuration.md#parents)
+  on, `new` then moves the parent as its sub-issues say, the new one counted
+  in the status `new` sets (a `Ready` parent goes back to `active`); after
+  `gh issue edit --parent`, [`gh dojo parents --fix`](#parents) does. A parent with 100 sub-issues, GitHub's limit,
   fails before anything is created (exit code 1); one GitHub refuses
   otherwise (8 levels deep, a cycle, out of the token's reach) is exit
   code 1 once the rest is done, with GitHub's reason, since re-running
@@ -610,6 +614,21 @@ checked and written on its own; see
 and the exit code. [`release`](#release) runs a verb on the issues of a
 release.
 
+With [`[parents] rollup`](configuration.md#parents) on, a verb then moves
+the parents of the issues it changed, or found in place, to the status
+their sub-issues give them, up the chain, one line each after the issues'
+(`--dry-run`: their plans):
+
+```console
+$ gh dojo start 41
+#41 Backlog → In progress
+#40 Backlog → In progress (parent of #41)
+#30 Backlog → In progress (parent of #40)
+```
+
+A parent's write that fails after the issue's is exit code 5: the same
+command again finishes it.
+
 ## release
 
 ```sh
@@ -856,8 +875,49 @@ warning: in Ready but not found in the release: #67, #88, #89; for any it includ
 ```
 
 Release cannot tell whether such an issue shipped: run the command on those
-that did, leave out the rest. The warning keeps the exit code. It costs one
+that did, leave out the rest. With [`[parents] rollup`](configuration.md#parents)
+on, a parent the release's rollup moved or read is left out: it follows its
+sub-issues, not the release. The warning keeps the exit code. It costs one
 request, which GitHub filters by status (`items(query: …)`), so it does not
 grow with the board; a range with no commits, or a verb that finishes no
 issue, reads nothing. A read that fails is a warning too (`not checked for
 issues in Ready …`), the release itself done.
+
+## parents
+
+```sh
+gh dojo parents [--fix [--dry-run]]
+```
+
+With [`[parents] rollup`](configuration.md#parents) on, verbs, `release`
+and `new --parent` move the parents of the issues they change. A parent
+drifts when its sub-issues change outside gh-dojo (`gh issue edit
+--parent`, a move on the board by hand) or before the rollup was turned
+on. `parents` reads the board's open issues with sub-issues and names each
+one whose status is not the one its sub-issues give it; it changes
+nothing:
+
+```console
+$ gh dojo parents
+#40 "Checkout" Backlog, its sub-issues say In progress
+1 of 2 parents out of line: gh dojo parents --fix moves them
+```
+
+`--fix` moves each one as the rollup does, then the parents above it, one
+line each; `--fix --dry-run` prints the plans. A parent is computed from
+its sub-issues as read, so one above a parent out of line is named only
+once that parent moved: `--fix` finds it then.
+
+```console
+$ gh dojo parents --fix
+#40 Backlog → In progress
+#30 Backlog → In progress (parent of #40)
+2 parents moved, of 2 checked
+```
+
+A closed parent is never reopened: it is named in a warning. Without the
+rollup it is exit code 1 with the fix; `--dry-run` without `--fix` is exit
+code 1 too. It costs one request per 100 open issues on the board, one per
+parent, and with `--fix` one write per parent it moves. A parent's write
+that fails is exit code 5 when another was written, and the same command
+again finishes it.

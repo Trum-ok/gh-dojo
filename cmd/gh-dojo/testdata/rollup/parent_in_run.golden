@@ -1,0 +1,8 @@
+code: 0
+--- stdout
+#40 Backlog → In progress
+#41 Backlog → In progress
+#30 Backlog → In progress (parent of #40)
+2 of 2 done
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left

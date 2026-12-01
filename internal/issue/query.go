@@ -213,10 +213,12 @@ type itemNode struct {
 }
 
 type linkNode struct {
-	Number     int    `json:"number"`
-	Title      string `json:"title"`
-	State      string `json:"state"`
-	Repository *struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	// StateReason is read for sub-issues with Lookup.SubIssueReasons only.
+	StateReason *string `json:"stateReason"`
+	Repository  *struct {
 		NameWithOwner string `json:"nameWithOwner"`
 	} `json:"repository"`
 	ProjectItems conn[*struct {

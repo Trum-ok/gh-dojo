@@ -1,0 +1,5 @@
+code: 1
+--- stdout
+--- stderr
+error: --dry-run goes with --fix: without it parents changes nothing
+fix: gh dojo parents --fix --dry-run

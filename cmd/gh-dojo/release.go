@@ -226,16 +226,21 @@ func runRelease(cmd *cobra.Command, ref string, o *releaseOpts) error {
 	if err != nil {
 		return err
 	}
+	// The parents the rollup moves, after the issues' lines (a dry run's
+	// plans), before the warnings and the summary.
+	res.parents = newRollup(cfg, be, def, o.dryRun, cmd.ErrOrStderr()).
+		run(ctx, itemChildren(items, o.dryRun), itemRefs(items), out, b.JSON)
 	if w := res.readPending(ctx, be, v, o.args); w != "" {
 		render.Warn(cmd.ErrOrStderr(), "%s", w)
 		res.skipWarnings = append(res.skipWarnings, w)
 	}
+	wrote := slices.ContainsFunc(items, (*batch.Item).Wrote)
 	var summary error
 	if len(items) > 0 { // none: the head line said why
 		summary = b.Summary(items, o.dryRun)
 	}
 	return emitWrite(cmd, res.json(v.Name, backendRepo(be), o.dryRun, items, append(warnings, res.skipWarnings...)),
-		func(io.Writer) {}, summary, slices.ContainsFunc(items, (*batch.Item).Wrote))
+		func(io.Writer) {}, withRollupErr(summary, res.parents, wrote), wrote || parentsWrote(res.parents))
 }
 
 // releaseVerb is the verb --verb names: any verb but one that needs an
@@ -387,7 +392,7 @@ func (r *releaseRun) readPending(ctx context.Context, be Backend, v config.Verb,
 			repo = r.def // as the config spells it
 		}
 		ref := issue.Ref{Repo: repo, Number: it.Number}
-		if r.includes(ref) {
+		if r.includes(ref) || r.rolledUp(ref) {
 			continue
 		}
 		r.pending = append(r.pending, releasePending{ref: ref, title: it.Title, closed: it.State == "CLOSED", status: it.Status})
@@ -414,6 +419,11 @@ func (r *releaseRun) readPending(ctx context.Context, be Backend, v config.Verb,
 	}
 	return "in " + in + " but not found in the release: " + issue.RefNames(refs, r.def) +
 		"; for any it includes: " + strings.Join(args, " ")
+}
+
+// rolledUp reports whether ref is a parent the rollup read after the verb.
+func (r *releaseRun) rolledUp(ref issue.Ref) bool {
+	return slices.ContainsFunc(r.parents, func(p *parentRun) bool { return p.item.Ref.Same(ref) })
 }
 
 // includes reports whether the release found ref, whether it runs the
@@ -445,6 +455,10 @@ type releaseRun struct {
 	// include (readPending).
 	waiting []string
 	pending []releasePending
+	// parents are those the rollup read after the verb ([parents]
+	// rollup): readPending leaves them out, since their sub-issues, not a
+	// commit, put them where they are.
+	parents []*parentRun
 }
 
 // Why release leaves out an issue it found.
@@ -805,6 +819,9 @@ type releaseResult struct {
 	// Issues are those found, in order (the default repository's first,
 	// by number), with how each was found.
 	Issues []releaseIssueJSON `json:"issues"`
+	// Parents are the parents the rollup moved after the issues, as a
+	// verb's (verbResult.Parents).
+	Parents []parentJSON `json:"parents"`
 	// Skipped are the issues found and left out: those only reverted
 	// commits name or close, by --exclude, numbers only commit messages
 	// name that are no issue (a pull request, a missing issue or
@@ -881,8 +898,8 @@ func (r *releaseRun) json(verb, repo string, dry bool, items []*batch.Item, warn
 			Ref: r.rng.Head, Commit: r.rng.HeadCommit, Since: r.rng.Since, SincePicked: r.rng.Picked,
 			SinceCommit: r.rng.SinceCommit, Compared: r.rng.Compared, Commits: len(r.rng.Commits),
 		},
-		Issues: []releaseIssueJSON{}, Skipped: []releaseSkipJSON{}, NotInRelease: []releasePendingJSON{},
-		Summary: v.Summary, Warnings: render.OrEmpty(warnings),
+		Issues: []releaseIssueJSON{}, Parents: toParentsJSON(r.parents, dry, repo), Skipped: []releaseSkipJSON{},
+		NotInRelease: []releasePendingJSON{}, Summary: v.Summary, Warnings: render.OrEmpty(warnings),
 	}
 	for _, p := range r.pending {
 		state := "open"

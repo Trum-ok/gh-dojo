@@ -1,0 +1,6 @@
+code: 0
+--- stdout
+#40 Backlog → In progress
+#30 Backlog → In progress (parent of #40)
+2 parents moved, of 2 checked
+--- stderr

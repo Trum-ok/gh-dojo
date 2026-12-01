@@ -1,0 +1,5 @@
+code: 0
+--- stdout
+#40 "Checkout" Backlog, its sub-issues say In progress
+1 of 2 parents out of line: gh dojo parents --fix moves them
+--- stderr

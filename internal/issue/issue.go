@@ -281,6 +281,9 @@ type Link struct {
 	Number int
 	Title  string
 	State  string // StateOpen or StateClosed
+	// StateReason is why the linked issue was closed, as Card.StateReason;
+	// read for sub-issues with Lookup.SubIssueReasons only, else "".
+	StateReason string
 	// OnBoard says the linked issue is an item of Request.Board, archived
 	// or not. False is not "not on the board" when StatusUnknown is set.
 	OnBoard  bool
@@ -733,7 +736,7 @@ func links(in conn[*linkNode], req Request, hidden [][]any, renamed bool) graph.
 // link converts one linked issue; hidden are the withheld paths below its
 // projectItems.
 func link(l *linkNode, req Request, hidden [][]any, renamed bool) *Link {
-	out := &Link{Number: l.Number, Title: l.Title, State: l.State}
+	out := &Link{Number: l.Number, Title: l.Title, State: l.State, StateReason: deref(l.StateReason)}
 	if l.Repository != nil {
 		out.Repo, _ = ParseRepo(l.Repository.NameWithOwner)
 	}

@@ -1,0 +1,5 @@
+code: 0
+--- stdout
+{"schema_version":1,"error":null,"verb":"start","default_repo":"acme/shop","dry_run":true,"issues":[{"number":41,"repo":"acme/shop","title":"Cart page","outcome":"planned","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[],"in_place":[],"needs_yes":false,"warnings":["no agent session: DOJO_SESSION is not set, so no comment is left"],"error":null,"card":null}],"parents":[{"number":40,"repo":"acme/shop","title":"Checkout","outcome":"planned","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[],"in_place":[],"needs_yes":false,"warnings":[],"error":null,"card":null,"of":["acme/shop#41"]},{"number":30,"repo":"acme/shop","title":"Payments","outcome":"planned","planned":[{"op":"set_status","from":"Backlog","to":"In progress"}],"applied":[],"in_place":[],"needs_yes":false,"warnings":[],"error":null,"card":null,"of":["acme/shop#40"]}],"summary":{"total":1,"done":1,"written":0,"failed":0,"not_attempted":0}}
+--- stderr
+warning: no agent session: DOJO_SESSION is not set, so no comment is left

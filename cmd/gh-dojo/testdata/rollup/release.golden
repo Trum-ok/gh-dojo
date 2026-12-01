@@ -1,0 +1,9 @@
+code: 0
+--- stdout
+release HEAD: 4 commits since abc1234, 2 issues
+already closed: #43 (Done)
+#42 Ready → Done, closed as completed
+#40 Ready → Done, closed as completed (parent of #42)
+1 of 1 done
+--- stderr
+warning: #5 not found: left out (commit 1212121)

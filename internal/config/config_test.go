@@ -566,12 +566,49 @@ func TestLoadErrors(t *testing.T) {
 		{"release_keyword_not_word", presetOnly + "[release]\nkeywords = [\"refs:\"]\n"},
 		{"release_keyword_duplicate", presetOnly + "[release]\nkeywords = [\"refs\", \"Fixes\", \"fixes\"]\n"},
 		{"release_suffix_not_bool", presetOnly + "[release]\nsuffix = \"yes\"\n"},
+		{"unknown_parents_key", presetOnly + "[parents]\nrollup = true\nactive = \"In progress\"\nskip_labels = [\"epic\"]\n"},
+		{"parents_no_active", presetOnly + "[parents]\nrollup = true\n"},
+		{"parents_active_initial", presetOnly + "[parents]\nrollup = true\nactive = \"backlog\"\n"},
+		{"parents_active_resolved", presetOnly + "[parents]\nrollup = true\nactive = \"Ready\"\n"},
+		{"parents_active_idle", presetOnly + "[parents]\nrollup = true\nactive = \"Inbox\"\nidle = [\"Inbox\"]\n"},
+		{"parents_no_resolved", presetOnly + "[statuses]\nresolved = []\n[parents]\nrollup = true\nactive = \"In progress\"\n"},
+		{"parents_idle_duplicate", presetOnly + "[parents]\nrollup = true\nactive = \"In progress\"\nidle = [\"Inbox\", \"Inbox\"]\n"},
+		{"parents_rollup_not_bool", presetOnly + "[parents]\nrollup = \"yes\"\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := Load(writeConfig(t, tt.content))
 			checkError(t, "errors/"+tt.name, err)
 		})
+	}
+}
+
+func TestParents(t *testing.T) {
+	c, err := Parse([]byte(presetOnly+"[parents]\nrollup = true\nactive = \"In progress\"\nidle = [\"Inbox\"]\n"), "dojo.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Parents{Rollup: true, Active: "In progress", Idle: []string{"Inbox"}}
+	if !reflect.DeepEqual(c.Parents, want) {
+		t.Errorf("Parents = %+v, want %+v", c.Parents, want)
+	}
+	var keys []string
+	for _, r := range c.StatusRefs() {
+		if strings.HasPrefix(r.Key, "parents.") {
+			keys = append(keys, r.Key+"="+r.Status)
+		}
+	}
+	if got := strings.Join(keys, " "); got != "parents.active=In progress parents.idle=Inbox" {
+		t.Errorf("StatusRefs of [parents] = %q", got)
+	}
+	// Off, [parents] may name active alone: nothing is checked against the
+	// statuses until rollup is on.
+	off, err := Parse([]byte(presetOnly+"[parents]\nactive = \"Ready\"\n"), "dojo.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Parents.Rollup {
+		t.Error("Rollup is on without rollup = true")
 	}
 }
 

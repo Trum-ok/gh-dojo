@@ -1,0 +1,2 @@
+error: .github/dojo.toml: parents.active "Ready" is also statuses.resolved (from preset kanban): a parent there would look not started or done
+fix: set parents.active to the status of work in progress, like "In progress"

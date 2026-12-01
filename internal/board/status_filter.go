@@ -7,6 +7,25 @@ import (
 	"github.com/Trum-ok/gh-dojo/internal/graph"
 )
 
+// ReadParents returns the board's open issues that have sub-issues, in
+// board order, for gh dojo parents: GitHub filters the open issues and
+// each says how many sub-issues it has, one request per 100 open issues
+// (the filter has no term for "has sub-issues").
+func ReadParents(ctx context.Context, q graph.Querier, s *Schema, statusField string) ([]Item, error) {
+	o := ItemsOptions{SubIssues: true, Filter: Filter{FilterIssues, FilterOpen}.String()}
+	items, err := ReadItemsWith(ctx, q, s, statusField, o)
+	if err != nil {
+		return nil, err
+	}
+	var out []Item
+	for _, it := range items.Items {
+		if it.Type == ContentIssue && it.State == "OPEN" && it.SubIssues > 0 {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
 // ReadInStatus reads the issues of the board s whose statusField is one
 // of statuses (open and closed, archived items left out), in board order,
 // filtered by GitHub (ReadItemsWith with Filter): ceil(matching/100)

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"strings"
 	"sync"
 
 	"github.com/cli/go-gh/v2/pkg/repository"
@@ -238,10 +237,12 @@ func workflowIssue(c *issue.Card, def issue.Repo) workflow.Issue {
 	if !c.Repo.Same(def) && def != (issue.Repo{}) {
 		is.DefaultRepo = def.String()
 	}
-	if c.Closed() && c.StateReason != "REOPENED" {
-		// COMPLETED, NOT_PLANNED, DUPLICATE: the config's close reasons.
-		is.StateReason = strings.ToLower(c.StateReason)
+	// COMPLETED, NOT_PLANNED, DUPLICATE: the config's close reasons.
+	is.StateReason = closeReason(c.Closed(), c.StateReason)
+	if p := c.Parent; p != nil {
+		is.Parent = issue.Ref{Repo: p.Repo, Number: p.Number}.In(c.Repo).String(issue.Repo{}) // owner/name#N
 	}
+	is.ParentHidden = c.ParentHidden
 	if f := c.Found; f != nil {
 		if f.Viewer != nil {
 			is.Viewer = f.Viewer.Login

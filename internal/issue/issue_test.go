@@ -350,6 +350,41 @@ func TestReadSubIssuesWindow(t *testing.T) {
 	}
 }
 
+// TestReadSubIssueReasons: SubIssueReasons, for the parent rollup, reads
+// 100 sub-issues, each with why it was closed; the link fragment of the
+// other links is left alone.
+func TestReadSubIssueReasons(t *testing.T) {
+	const from = "subIssues(first: 20) { totalCount nodes { ...link } }"
+	const to = "subIssues(first: 100) { totalCount nodes { ...link stateReason(enableDuplicate: true) } }"
+	path := variant(t, func(map[string]any) {})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]any
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	in := f["interactions"].([]any)[0].(map[string]any)
+	q := in["query"].(string)
+	if !strings.Contains(q, from) {
+		t.Fatalf("card query has no %s:\n%s", from, q)
+	}
+	in["query"] = strings.Replace(q, from, to, 1)
+	if data, err = json.Marshal(f); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := graphtest.New(t, path)
+	req := dojoStatus
+	req.Number, req.Lookup = 3, issue.Lookup{SubIssueReasons: true}
+	if _, err := issue.Read(context.Background(), srv.Client(), req); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLinkResolved(t *testing.T) {
 	resolved := []string{"Ready", "Done"}
 	tests := []struct {

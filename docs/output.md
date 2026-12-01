@@ -250,7 +250,13 @@ The schemas, by command, after `schema_version` and `error`:
   needs_yes, warnings, error, card}]` in argument order (`title` `null`
   when the issue was not read; `card`: with `--show`, `--comments` or
   `--full`, the issue as read before the verb, a card as in `show`, else
-  `null`), `summary`: `{total, done, written, failed, not_attempted}`.
+  `null`), `summary`: `{total, done, written, failed, not_attempted}`,
+  `parents`: the parents the [rollup](configuration.md#parents) moved
+  (planned in a dry run), or left alone with a warning, up the chain, each
+  as an issue of `issues` (`outcome` `unchanged` for one left alone, with
+  the reason in `warnings`; `card` `null`) with `of`: the sub-issues that
+  moved it, `owner/name#12`; `[]` when none or the rollup is off. They are
+  not counted in `summary`.
 - `release`: as verbs, with
   - `release`: `{ref, commit, since, since_picked, since_commit, compared,
     commits}` (`since_picked`: the previous version tag, not `--since`;
@@ -288,7 +294,13 @@ The schemas, by command, after `schema_version` and `error`:
   `milestone_set`, `blocked_by`, `already_blocked_by`, `parent`
   (`owner/name#12` or `null`; read only with `--parent`), `parent_set`,
   `assigned` (the `--assignee` logins assigned now, as GitHub spells
-  them), `already_assigned` (those a resumed issue had).
+  them), `already_assigned` (those a resumed issue had), `parents` (as a
+  verb's: the parent and those above it the rollup moved).
+- `parents`: `default_repo`, `fix`, `dry_run` (`true` without `--fix`),
+  `checked` (the open parents on the board read), `parents`: as a verb's,
+  the parents out of line (`outcome` `planned` without `--fix`) and, with
+  `--fix`, those above one it moved; `of` is `[]` for a parent found on
+  the board.
 - `comment`: `number`, `repo`, `dry_run`, `posted` (`false`: already the
   last comment; in a dry run, whether it would be posted).
 - `block`, `unblock`: `number`, `repo`, `action`, `dry_run` (`changed`: the

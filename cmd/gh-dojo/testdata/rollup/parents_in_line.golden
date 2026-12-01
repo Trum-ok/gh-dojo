@@ -1,0 +1,4 @@
+code: 0
+--- stdout
+2 parents checked: each follows its sub-issues
+--- stderr

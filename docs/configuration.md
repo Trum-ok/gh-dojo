@@ -31,6 +31,11 @@ initial = "Backlog"          # set by `new`; assumed for issues without a status
 final = ["Done"]             # hidden by `list`, with a counter
 resolved = ["Ready", "Done"] # a blocker in these no longer blocks
 
+[parents]                    # off by default: a parent follows its sub-issues
+rollup = true
+active = "In progress"       # required with rollup: the parent of started sub-issues
+idle = ["Inbox"]             # optional: statuses that count as not started
+
 [labels]
 type_prefix = "type: "       # `new --type bug` → label "type: bug"; "" = any label outside the areas
 area_prefix = "area:"        # `new --area cli` → label "area:cli"
@@ -153,6 +158,65 @@ status could not be read, and one not read at all (hidden from the token,
 or past what a verb reads: 50 blockers, 100 sub-issues, GitHub's limits)
 are unresolved. A sub-issue is resolved by the same rule. `show`, `next`,
 and the `blockers` and `sub_issues` checks use it.
+
+## parents
+
+Off unless `rollup = true`. With it, a parent (an issue with sub-issues, an
+epic) follows its sub-issues: after a verb, [`release`](commands.md#release)
+or [`new --parent`](commands.md#new) changes an issue, its parent moves to
+the status its sub-issues give it, then the parent's parent, up the chain.
+
+```toml
+version = 1
+preset = "kanban"
+
+[board]
+owner = "acme"
+project = 3
+
+[parents]
+rollup = true
+active = "In progress"
+```
+
+| Key      | Meaning |
+|----------|---------|
+| `rollup` | `true` turns the rollup on; `false`, or no `[parents]`, leaves parents alone |
+| `active` | Required with `rollup`: the status of a parent whose sub-issues are started but not all resolved. Not `statuses.initial`, a `resolved` or `final` status, or one of `idle` |
+| `idle`   | Statuses that count as not started, like `statuses.initial` (default `[]`) |
+
+The status a parent's sub-issues give it, counting each sub-issue open or
+closed as completed (not planned and duplicate ones are left out):
+
+1. every one in [`statuses.resolved`](#statuses): the earliest of them that
+   any is in, in the order of `resolved` (kanban: Ready and Done give
+   Ready; all Done gives Done). A sub-issue closed as completed in no
+   resolved status counts as the last one;
+2. else, any started (not in `statuses.initial`, not in `idle`, with a
+   status and on the board): `active`;
+3. else (none started, or none counted) the parent is left alone.
+
+The parent then moves as a verb would move it to that status, with none of
+a verb's checks or other effects: it is added to the board if missing,
+closed as completed when the status is final (as `done` closes it in the
+presets), and its sprint is set as the verb whose `to` is that status sets
+it, when exactly one verb has that `to`. The parent's own status is
+overwritten, `Waiting` included: a parent waits only while its sub-issues
+do. A new open sub-issue moves a `Ready` parent back to `active`.
+
+A closed parent is never reopened: when its sub-issues say a status it is
+not in, a warning says so and it stays. A parent with sub-issues past what
+gh-dojo reads (100, GitHub's limit), or with an open one whose status could
+not be read, is left as it is with a warning. A parent the command ran its verb on
+itself (`gh dojo start 40 41`) is left to that verb.
+
+The rollup costs one read per parent and one write per parent that moves.
+Its line follows the issues', `#40 Backlog → In progress (parent of #41)`;
+`--dry-run` prints its plan. When a parent's write fails after the issue's
+it is exit code 5, and the same command again finishes it. Sub-issues
+changed outside gh-dojo (`gh issue edit --parent`, the board by hand) move
+no parent: [`gh dojo parents`](commands.md#parents) finds the parents out
+of line, and `--fix` moves them.
 
 ## labels
 
@@ -544,8 +608,9 @@ board:
 - `fields.status` must name a single-select board field and
   `fields.sprint` an iteration field;
 - every status the config names (`statuses.initial`, `statuses.final`,
-  `statuses.resolved`, each verb's `to`, `from` and
-  `iteration = "by_status_date:<status>"`) must be one of its options,
+  `statuses.resolved`, `parents.active`, `parents.idle`, each verb's
+  `to`, `from` and `iteration = "by_status_date:<status>"`) must be one of
+  its options,
   in any case: `In progress` is the board's `In Progress`, and gh-dojo
   prints a status as the config spells it when the config names it. A
   status that two options differing only in case match (`Done` and `done`)
