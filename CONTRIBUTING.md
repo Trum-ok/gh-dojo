@@ -332,14 +332,19 @@ into issues (verb `when` lines and comment templates) come from the config.
   which costs no second call.
 - **`release` goes through pull requests**, so it works with any merge
   strategy (squash, merge, rebase); commit keywords are the fallback.
-- **The generated skill is loaded into every session, so it repeats
-  nothing:** it does not point to `describe` (the same text) or list the
-  commands; of the exit codes it covers only what to do on 2, 4 and 5 (an
-  error's `fix:` line covers the rest); other repositories get detail only
-  with several `board.repos`, and `release` one line pointing to its
-  `--help`. It does name `new`'s flags in one line: a flag beyond `--type`
-  and `--body` would otherwise cost a read of `new --help`, the longest help.
-  Keep it that way when changing `internal/agent`.
+- **The generated text is read whenever an agent touches an issue (the
+  `AGENTS.md` and Copilot sections in every session), so it repeats nothing
+  and says only what changes what the agent does:** it does not point to
+  `describe` (the same text) or list the commands; of the exit codes it
+  covers only what to do on 2, 4 and 5 (an error's `fix:` line covers the
+  rest); naming an issue of another repository is there only with several
+  `board.repos`, and `release` gets one line pointing to its `--help`. What
+  a command's own output or error says when it happens is left to it: what
+  a card or a list holds, the comment a verb leaves, where a parent goes, a
+  blocker whose status was not read. It does name `new`'s flags in one
+  line: a flag beyond `--type` and `--body` would otherwise cost a read of
+  `new --help`, the longest help. Keep it that way when changing
+  `cmd/gh-dojo/agent_text.go`.
 - **The marker names the version that last changed the text, and the
   version alone is no change:** `install` does not rewrite a file that
   differs only in it, and `--check` and `doctor` find such a file up to

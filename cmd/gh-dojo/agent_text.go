@@ -205,21 +205,18 @@ func (d *agentDoc) body(level int) string {
 }
 
 // multiRepo reports whether the board takes issues from several
-// repositories: only then does the doc explain at length how to name an
-// issue of another one.
+// repositories: only then does the doc explain how to name an issue of
+// another one.
 func (d *agentDoc) multiRepo() bool { return len(d.cfg.Board.Repos) > 1 }
 
 // repos says how commands name issues, of the default repository and of
-// others: in one sentence when the board has one repository.
+// others: nothing when the board has one repository, where a number is
+// the only way an agent would name one.
 func (d *agentDoc) repos(w *mdWriter) {
-	def := "the current repository"
-	if len(d.cfg.Board.Repos) > 0 {
-		def = code(d.cfg.Board.Repos[0])
-	}
 	if !d.multiRepo() {
-		w.para("A bare `12` or `#12` is an issue of %s; an issue of another repository is `owner/repo#12` or its URL.", def)
 		return
 	}
+	def := code(d.cfg.Board.Repos[0])
 	newRepo := ""
 	if d.hasCommand("new") {
 		newRepo = " `gh dojo new --repo owner/repo` creates an issue in another repository of `board.repos`."
@@ -238,16 +235,15 @@ func (d *agentDoc) verbs(w *mdWriter) {
 		w.para("This project has no verbs: they are added under `[verbs]` in %s.", code(config.FileName))
 		return
 	}
-	intro := "Run a verb as `gh dojo <verb> N`; `--dry-run` prints its plan without changing anything, " +
-		"and `--show` also prints the issue's card, as `gh dojo show N` does. A verb adds the issue to the board if it " +
-		"is missing and refuses a closed issue unless noted. It confirms in one line"
+	intro := "Run a verb as `gh dojo <verb> N…`, on one issue or several: one that fails is skipped and named " +
+		"in the summary. `--dry-run` prints its plan without changing anything, and `--show` also prints the " +
+		"issue's card, as `gh dojo show N` does. A verb confirms in one line"
 	if ex := d.confirmExample(); ex != "" {
 		intro += ", such as " + code(ex)
 	}
 	w.para("%s: there is no need to read the issue again.", intro)
-	w.para("`N…` takes several numbers at once: one that fails is skipped and named in the summary.")
-	// One paragraph per verb, not a heading and a When line: the skill is
-	// loaded into every session.
+	// One paragraph per verb, not a heading and a When line, and without
+	// the command, which the intro gives: the doc is read on every load.
 	for i, pv := range d.p.Verbs {
 		v := d.cfg.Verbs[i]
 		from, to := "any status", "status unchanged"
@@ -257,8 +253,8 @@ func (d *agentDoc) verbs(w *mdWriter) {
 		if pv.To != nil {
 			to = *pv.To
 		}
-		line := "**" + code(v.Name) + "** (" + v.When + "): " + code("gh dojo "+v.Name+" N…") + ", " + from + " → " + to
-		if facts := d.facts(v, pv); facts != "" {
+		line := "**" + code(v.Name) + "** (" + v.When + "): " + from + " → " + to
+		if facts := d.facts(pv); facts != "" {
 			line += "; " + facts
 		}
 		w.para("%s.", line)
@@ -281,31 +277,14 @@ func (d *agentDoc) confirmExample() string {
 	return ""
 }
 
-// facts is describe's line of the verb, with the whole comment template
-// in place of its first characters.
-// A template that is only {comment}, which is optional, says so instead:
-// "comments only with --comment".
-func (d *agentDoc) facts(v config.Verb, pv processVerbJSON) string {
-	pv.Effects = slices.Clone(pv.Effects)
-	only := commentOnly(v)
-	for i, e := range pv.Effects {
-		if strings.HasPrefix(e, `comments "`) {
-			pv.Effects[i] = `comments "` + render.SingleLine(v.Comment) + `"`
-			if only {
-				pv.Effects[i] = "comments only with --" + config.ArgComment
-			}
-		}
-	}
-	if only {
-		pv.Optional = slices.DeleteFunc(slices.Clone(pv.Optional), func(o string) bool { return o == "--"+config.ArgComment })
-	}
+// facts is describe's line of the verb without the comment it leaves: the
+// template changes nothing an agent does, and the confirmation line says
+// a comment was left.
+func (d *agentDoc) facts(pv processVerbJSON) string {
+	pv.Effects = slices.DeleteFunc(slices.Clone(pv.Effects), func(e string) bool {
+		return strings.HasPrefix(e, `comments "`)
+	})
 	return pv.facts()
-}
-
-// commentOnly reports whether v's comment is only an optional {comment}.
-func commentOnly(v config.Verb) bool {
-	return strings.TrimSpace(v.Comment) == "{"+config.ArgComment+"}" && !slices.Contains(v.Require, config.ArgComment) &&
-		!slices.Contains(v.RequireOneOf, config.ArgComment)
 }
 
 // rules says what an agent must do about the verb's checks and effects
@@ -404,31 +383,26 @@ func (d *agentDoc) statuses(w *mdWriter) {
 	st := d.cfg.Statuses
 	var items []string
 	if st.Initial != "" {
-		items = append(items, fmt.Sprintf("%s is the initial status: `gh dojo new` puts new issues there, and an "+
-			"issue without a status or not on the board counts as %s.", code(st.Initial), code(st.Initial)))
+		items = append(items, fmt.Sprintf("An issue without a status or not on the board counts as %s, the initial status.",
+			code(st.Initial)))
 	}
 	if len(st.Final) > 0 {
-		items = append(items, fmt.Sprintf("Final: %s. `gh dojo list` hides issues there unless `--all`.", codes(st.Final)))
+		items = append(items, fmt.Sprintf("Final: %s.", codes(st.Final)))
 	}
-	unread := "; one whose status could not be read (`status not read: …`) still blocks."
+	// Where a parent goes and a blocker whose status was not read are left
+	// to the commands' own lines: they say both when it happens.
 	if len(st.Resolved) > 0 {
-		items = append(items, fmt.Sprintf("A blocker is resolved, no longer blocking, when it is closed or in %s, "+
-			"though it may be open%s", strings.Join(codeEach(st.Resolved), " or "), unread))
+		items = append(items, fmt.Sprintf("A blocker is resolved, no longer blocking, when it is closed or in %s.",
+			strings.Join(codeEach(st.Resolved), " or ")))
 	} else {
-		items = append(items, "A blocker is resolved, no longer blocking, only when it is closed"+unread)
+		items = append(items, "A blocker is resolved, no longer blocking, only when it is closed.")
 	}
 	if slices.ContainsFunc(d.cfg.Verbs, config.Verb.ChecksSubIssues) {
 		items = append(items, "A sub-issue is resolved, or not, by the same rule.")
 	}
-	if p := d.cfg.Parents; p.Rollup {
-		to := code(p.Active) + " once one has started"
-		if len(st.Resolved) > 0 {
-			to += "; once every one is in " + strings.Join(codeEach(st.Resolved), " or ") +
-				", to the earliest of these any of them is in"
-		}
-		items = append(items, "A parent (an issue with sub-issues) follows its sub-issues: every verb, `gh dojo new --parent` "+
-			"and `gh dojo release` move it after them, in a line ending `(parent of #41)`: to "+to+". "+
-			"Do not move a parent yourself; run the verbs on its sub-issues.")
+	if d.cfg.Parents.Rollup {
+		items = append(items, "A parent (an issue with sub-issues) follows its sub-issues: the commands move it "+
+			"after them, in a line ending `(parent of #41)`. Do not move a parent yourself; run the verbs on its sub-issues.")
 	}
 	w.heading(1, "Lifecycle")
 	if path, verbs, skip := d.lifecycle(); len(path) > 1 {
@@ -523,10 +497,6 @@ func (d *agentDoc) lifecycle() (path, verbs []string, skip []bool) {
 }
 
 func (d *agentDoc) reading(w *mdWriter) {
-	sprint := ""
-	if d.cfg.SprintField() != "" {
-		sprint = "sprint, "
-	}
 	listFilters := "`--status \"<status>\"`, `--status none`, `--mine`, `--label <label>`"
 	if d.cfg.SprintField() != "" {
 		listFilters += ", `--sprint current`"
@@ -536,13 +506,13 @@ func (d *agentDoc) reading(w *mdWriter) {
 		items = append(items, d.nextItem())
 	}
 	items = append(items,
-		"`gh dojo show N` before you work on an issue"+d.takeNote()+": its status, "+sprint+"blockers both ways, "+
-			"parent and sub-issues, history, description and the last "+strconv.Itoa(defaultShownComments)+
-			" comments; `--comments all` prints the whole thread, `--full` everything uncut (a verb takes both too). "+
-			"Several numbers print three lines per issue.",
-		"`gh dojo list`: an overview of the board, when the user asks for one: the open issues grouped by status; "+
-			"closed issues and final statuses are hidden and counted"+d.foldedList()+". Filters: "+listFilters+
-			", `--all`, `--limit 100`.")
+		// What the card and the lists hold is left to their output; the
+		// flags that get more are not.
+		"`gh dojo show N` before you work on an issue"+d.takeNote()+": its card, with the last "+
+			strconv.Itoa(defaultShownComments)+" comments; `--comments all` prints the whole thread, `--full` "+
+			"everything uncut (a verb takes both too).",
+		"`gh dojo list`: an overview of the board, when the user asks for one: the open issues outside the final "+
+			"statuses, by status. Filters: "+listFilters+", `--all`, `--limit 100`.")
 	// Measured on a sandbox board: items and items(query:) catch up 1.5 to
 	// 3.5 s after a write, the issue itself at once (#54).
 	lists := "`gh dojo list`"
@@ -553,26 +523,6 @@ func (d *agentDoc) reading(w *mdWriter) {
 		"be missing or in its old status. To check one issue, `gh dojo show N`.")
 	w.heading(1, "Reading")
 	w.list(items)
-}
-
-// foldedList says which statuses list prints as one line of numbers (see
-// list.folded), "" when none.
-func (d *agentDoc) foldedList() string {
-	var folded []string
-	for _, st := range d.cfg.Statuses.Resolved {
-		if !config.HasStatus(d.cfg.Statuses.Final, st) {
-			folded = append(folded, st)
-		}
-	}
-	if len(folded) == 0 {
-		return ""
-	}
-	is := " is one line of numbers"
-	if len(folded) > 1 {
-		is = " are one line of numbers each"
-	}
-	return "; " + strings.Join(codeEach(folded), " and ") + is + ", `--status " + statusArg(folded[0]) +
-		"` lists them with titles"
 }
 
 // hasCommand reports whether this build has the built-in command name.
@@ -614,8 +564,8 @@ func (d *agentDoc) nextItem() string {
 		filters += ", `--sprint current`"
 	}
 	s := "`gh dojo next`: what to take next, the open issues " + where + ", with no unresolved blocker, in " +
-		"board order, " + strconv.Itoa(defaultNextLimit) + " by default (`--limit N`). The blocked ones are hidden and counted; `--all` shows them " +
-		"with their blockers. Filters: " + filters + "."
+		"board order, " + strconv.Itoa(defaultNextLimit) + " by default (`--limit N`); `--all` adds the blocked ones. " +
+		"Filters: " + filters + "."
 	if take := d.takeVerb(); take != "" {
 		s += " Once you pick one, " + code("gh dojo "+take+" N --show") + ": it takes the issue and prints its card."
 	}
@@ -629,8 +579,7 @@ func (d *agentDoc) writing(w *mdWriter) {
 	typ, types := "<label>", ""
 	if p := cfg.Labels.TypePrefix; p != "" {
 		typ = "<type>"
-		types = " `--type bug` adds the label " + code(p+"bug") + "; the types are the repository's labels starting with " +
-			code(p) + ", and an unknown one fails listing them."
+		types = " `--type bug` is the label " + code(p+"bug") + "; an unknown type fails listing them."
 	}
 	status := ""
 	if cfg.Statuses.Initial != "" {
@@ -651,7 +600,7 @@ func (d *agentDoc) writing(w *mdWriter) {
 	items := []string{
 		"`gh dojo new \"<title>\" --type " + typ + " --body \"…\"`: the issue, its labels, the board" + status +
 			", in one command; a long body: `--body-file <file>`, or `--body-file -` for stdin. Also " + more +
-			", each checked before anything is created." + types,
+			"." + types,
 		"`gh dojo comment N \"text\"`: a comment without changing the status.",
 		"`gh dojo block N --by M` / `gh dojo unblock N --by M`: add or remove a blocked-by link without changing " +
 			"the status. " + parent,
