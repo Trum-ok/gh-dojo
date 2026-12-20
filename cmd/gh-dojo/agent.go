@@ -38,6 +38,7 @@ func newAgentCmd() (*cobra.Command, error) {
 files agents read, so the rules are written once, in the config:
 
   claude     .claude/skills/gh-dojo/SKILL.md, a Claude Code skill
+  codex      .agents/skills/gh-dojo/SKILL.md, a Codex skill
   agents-md  a section of AGENTS.md, which Codex and other agents read
   copilot    a section of .github/copilot-instructions.md
 
@@ -49,7 +50,7 @@ appended as it is, for what the config cannot say, and [agent] description
 is added to the skill's description. Without --agent, the agents of
 [agent] targets are written (by default claude).
 
-The skill is gh-dojo's whole file: one that exists without gh-dojo's
+Each skill is gh-dojo's whole file: one that exists without gh-dojo's
 marker, written by hand, is not overwritten (exit code 1; --check says
 "hand written"). In AGENTS.md and the Copilot file only the lines from
 gh-dojo:begin to gh-dojo:end are gh-dojo's, and the rest stays byte for
@@ -70,7 +71,7 @@ the text depends on the version too. Paths
 are relative to the repository root, the directory that holds .github.
 It never uses the network.`,
 		Example: `  gh dojo agent install
-  gh dojo agent install --agent claude,agents-md
+  gh dojo agent install --agent claude,codex
   gh dojo agent install --check`,
 		Args: cobra.NoArgs,
 		RunE: runAgentInstall,

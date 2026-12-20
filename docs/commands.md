@@ -424,7 +424,7 @@ one failed on auth or the network, else 1.
 
 ```sh
 gh dojo agent install                          # the agents of [agent] targets, by default claude
-gh dojo agent install --agent claude,agents-md # these agents instead
+gh dojo agent install --agent claude,codex # both skills
 gh dojo agent install --check                  # in CI: write nothing, fail when out of date
 ```
 
@@ -434,8 +434,16 @@ read, so the rules are written once, in the config:
 | Agent | File |
 |-------|------|
 | `claude` | `.claude/skills/gh-dojo/SKILL.md`: a Claude Code skill, with a `description` that loads it whenever the agent deals with the project's issues |
+| `codex` | `.agents/skills/gh-dojo/SKILL.md`, the same skill for Codex |
 | `agents-md` | A section of `AGENTS.md`, which Codex and other agents read |
 | `copilot` | A section of `.github/copilot-instructions.md` |
+
+To switch from `agents-md` to `codex`, upgrade gh-dojo first. Older versions
+reject unknown targets when loading the config. Replace `agents-md` with
+`codex` in `[agent] targets` and run `gh dojo agent install`. This leaves
+`AGENTS.md` untouched. To avoid duplicate instructions, remove the old
+generated section including its markers and keep your own project rules.
+You can also select both targets.
 
 The instructions are in English and say what `describe` says, with what an
 agent should do about it: use only `gh dojo` for issues, the lifecycle and
