@@ -43,7 +43,7 @@ var ExitCodes = []struct {
 	{ExitDenied, "a process check refused", "don't work around it; ask the user"},
 	{ExitNotFound, "issue or board not found", "check the number (gh dojo list) or board.owner/project in .github/dojo.toml"},
 	{ExitNetwork, "network, rate limit or auth", "retry later, or gh auth refresh -s project"},
-	{ExitPartial, "partially applied", "re-run the same command; it finishes the rest"},
+	{ExitPartial, "partially applied", "retry the command (for new, use --resume N)"},
 }
 
 // MaxLineRunes is how long a line of the error block may be, "error: "

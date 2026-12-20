@@ -31,7 +31,7 @@ fix: gh dojo wait --help
 | 2    | A process check refused     | Don't work around it; ask the user                           |
 | 3    | Issue or board not found    | Check the number (`gh dojo list`) or `board.owner`/`project` |
 | 4    | Network, rate limit or auth | Retry later, or `gh auth refresh -s project`                 |
-| 5    | Partially applied           | Re-run the same command; it finishes the rest                |
+| 5    | Partially applied           | Retry the command (for `new`, use `--resume N`)               |
 
 `gh dojo describe` prints this table too, and so does `gh dojo --help`
 when there is no config to describe. On retry, verbs skip every effect already in place, `comment`
