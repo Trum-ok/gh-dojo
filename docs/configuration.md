@@ -45,7 +45,7 @@ env = ["CLAUDE_CODE_HOST_SESSION_ID"]   # the first set variable wins
 link = "claude://claude.ai/epitaxy/{id}"
 
 [agent]                      # gh dojo agent install
-targets = ["claude", "agents-md"]       # claude (the default), agents-md, copilot
+targets = ["claude", "codex"]           # also agents-md and copilot
 notes = "docs/agent-notes.md" # appended as is to the generated instructions
 description = "Also load it before a release."  # added to the skill's description
 
@@ -256,9 +256,9 @@ What [`agent install`](commands.md#agent-install) writes. A preset cannot set it
 
 | Key       | Meaning |
 |-----------|---------|
-| `targets` | The agents to write for: `claude`, `agents-md`, `copilot`. Default: `["claude"]`; with `[]`, `agent install` needs `--agent` (a usage error without it) |
+| `targets` | Choose `claude` or `codex` for skills and `agents-md` or `copilot` for shared files. The default is `["claude"]`. With `[]`, `agent install` needs `--agent`. |
 | `notes`   | A markdown file appended as is after the generated instructions: what the config cannot say, in the project's language |
-| `description` | One line added to the end of the skill's generated `description`, which tells Claude Code when to load the skill: say when else to load it. The whole description may be up to 1024 characters |
+| `description` | One line appended to the generated skill description to tell Claude Code or Codex when else to load it. The full description may be up to 1024 characters. |
 
 **`notes`**:
 

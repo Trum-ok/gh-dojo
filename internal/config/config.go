@@ -233,21 +233,22 @@ type Parents struct {
 	Idle []string
 }
 
-// Agents gh dojo agent install writes instructions for: a Claude Code
-// skill, a section of AGENTS.md (read by Codex and other agents), and a
-// section of GitHub Copilot's repository instructions.
+// Agent install writes standalone Claude Code and Codex skills or sections
+// of AGENTS.md and GitHub Copilot's repository instructions.
 const (
 	AgentClaude   = "claude"
+	AgentCodex    = "codex"
 	AgentAgentsMD = "agents-md"
 	AgentCopilot  = "copilot"
 )
 
-var agentTargets = []string{AgentClaude, AgentAgentsMD, AgentCopilot}
+var agentTargets = []string{AgentClaude, AgentCodex, AgentAgentsMD, AgentCopilot}
 
 // agentFiles are the files agent install writes for each agent, relative
 // to the repository root.
 var agentFiles = map[string]string{
 	AgentClaude:   ".claude/skills/gh-dojo/SKILL.md",
+	AgentCodex:    ".agents/skills/gh-dojo/SKILL.md",
 	AgentAgentsMD: "AGENTS.md",
 	AgentCopilot:  ".github/copilot-instructions.md",
 }

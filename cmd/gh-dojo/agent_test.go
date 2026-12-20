@@ -59,6 +59,7 @@ func readRepoFile(t *testing.T, dir, name string) string {
 }
 
 const skillPath = ".claude/skills/gh-dojo/SKILL.md"
+const codexSkillPath = ".agents/skills/gh-dojo/SKILL.md"
 
 // agentConfig covers every rule the instructions explain: confirm, the
 // blockers check (deny) and link, the sub_issues check (warn and deny),
@@ -114,7 +115,7 @@ from_labels = ["approved"]
 refuse_labels = ["parked"]
 
 [agent]
-targets = ["claude", "agents-md", "copilot"]
+targets = ["claude", "codex", "agents-md", "copilot"]
 notes = "docs/agent-notes.md"
 description = "Also load it before a release."
 `
@@ -144,6 +145,9 @@ func TestAgentInstall(t *testing.T) {
 		t.Errorf("exit code = %d, want 0", code)
 	}
 	testutil.Golden(t, "agent/install", out)
+	if readRepoFile(t, dir, codexSkillPath) != readRepoFile(t, dir, skillPath) {
+		t.Error("Codex and Claude Code skills differ")
+	}
 	testutil.Golden(t, "agent/skill", []byte(readRepoFile(t, dir, skillPath)))
 	testutil.Golden(t, "agent/agents_md", []byte(readRepoFile(t, dir, "AGENTS.md")))
 	if a, c := readRepoFile(t, dir, "AGENTS.md"), readRepoFile(t, dir, ".github/copilot-instructions.md"); !strings.HasSuffix(a, c) {
@@ -156,6 +160,25 @@ func TestAgentInstall(t *testing.T) {
 			t.Errorf("%v: exit code = %d, want 0", args, code)
 		}
 		testutil.Golden(t, "agent/"+name, out)
+	}
+}
+
+func TestCodexSkillOnly(t *testing.T) {
+	const original = "# Local instructions\n"
+	dir := withRepo(t, dojoConfig, map[string]string{"AGENTS.md": original})
+	args := []string{"agent", "install", "--agent", "codex"}
+	if code, out := runOut(args...); code != render.ExitOK || !strings.Contains(string(out), codexSkillPath) {
+		t.Fatalf("install: exit %d, %s", code, out)
+	}
+	if readRepoFile(t, dir, "AGENTS.md") != original {
+		t.Error("codex changed AGENTS.md")
+	}
+	if _, err := os.Stat(filepath.Join(dir, skillPath)); !os.IsNotExist(err) {
+		t.Errorf("unexpected Claude skill, stat error: %v", err)
+	}
+	writeRepoFile(t, dir, codexSkillPath, original)
+	if code, out := runOut(args...); code != render.ExitUsage || readRepoFile(t, dir, codexSkillPath) != original {
+		t.Errorf("handwritten Codex skill: exit %d, %s", code, out)
 	}
 }
 
@@ -503,8 +526,8 @@ func TestDoctorAgent(t *testing.T) {
 	// Without [agent], follow the suggested fix with a handwritten Claude
 	// skill present. A bare install would try to overwrite it and fail.
 	dir := withRepo(t, dojoConfig, map[string]string{skillPath: "# Mine\n"})
-	runOut("agent", "install", "--agent", "agents-md,copilot")
-	for _, targets := range []string{"agents-md", "agents-md,copilot"} {
+	runOut("agent", "install", "--agent", "codex,agents-md,copilot")
+	for _, targets := range []string{"codex", "agents-md", "agents-md,copilot"} {
 		for _, name := range strings.Split(targets, ",") {
 			path := config.AgentFile(name)
 			writeRepoFile(t, dir, path, strings.Replace(readRepoFile(t, dir, path), "Verbs", "Words", 1))

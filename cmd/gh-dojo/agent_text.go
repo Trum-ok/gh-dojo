@@ -60,7 +60,7 @@ func newAgentDoc(cfg *config.Config, root *cobra.Command, notes string) *agentDo
 	return d
 }
 
-// skill is the Claude Code skill: front matter, the generated marker, the
+// skill is shared by Claude Code and Codex: front matter, the generated marker, the
 // instructions with a top-level heading, then the notes.
 //
 // Claude Code reads at most maxDescription characters of the description:

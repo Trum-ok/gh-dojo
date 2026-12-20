@@ -71,8 +71,8 @@ steps](docs/bench.md#level-2-agents) before interpreting the timings.
   use each, the lifecycle and the exit codes in a few lines; `gh dojo next`
   answers "what do I take now".
 - **Instructions written from the config.** [`gh dojo agent install`](docs/commands.md#agent-install)
-  writes a Claude Code skill, an `AGENTS.md` section (Codex, Cursor and
-  others read it) or Copilot instructions, and `--check` in CI catches
+  writes Claude Code and Codex skills, an `AGENTS.md` section or
+  Copilot instructions, and `--check` in CI catches
   instructions that fell behind the config. Any other agent reads
   `gh dojo describe`.
 - **The human decides what is theirs.** A verb with
@@ -118,7 +118,7 @@ also be authorized for it.
    ```sh
    gh dojo doctor          # config, token scope, board, repositories: ok or a fix
    gh dojo describe        # verbs, when to use them, lifecycle, exit codes
-   gh dojo agent install   # a Claude Code skill; --agent agents-md,copilot for others
+   gh dojo agent install   # Claude Code by default, --agent codex for a Codex skill
    ```
 
 4. Work:

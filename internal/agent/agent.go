@@ -2,7 +2,7 @@
 // into the files each agent reads, and tells whether those files are up to
 // date.
 //
-// A Claude Code skill is a file of its own, written whole. AGENTS.md and
+// Each skill is a file of its own, written whole. AGENTS.md and
 // GitHub Copilot's instructions are shared with other text, so gh-dojo
 // owns only the section between its markers there and keeps the rest of
 // the file byte for byte. What goes into the files is the caller's: this
@@ -29,7 +29,7 @@ import (
 
 // Target is a file agent install writes for one agent.
 type Target struct {
-	Agent string // config.AgentClaude, config.AgentAgentsMD or config.AgentCopilot
+	Agent string // name from config.AgentTargets
 	Path  string // relative to the repository root, slash-separated
 	// Section says gh-dojo owns only the text between its markers: the
 	// file is shared with other instructions.
@@ -39,6 +39,7 @@ type Target struct {
 // Targets lists every target, in the order of config.AgentTargets.
 var Targets = []Target{
 	{config.AgentClaude, config.AgentFile(config.AgentClaude), false},
+	{config.AgentCodex, config.AgentFile(config.AgentCodex), false},
 	{config.AgentAgentsMD, config.AgentFile(config.AgentAgentsMD), true},
 	{config.AgentCopilot, config.AgentFile(config.AgentCopilot), true},
 }
