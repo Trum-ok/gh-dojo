@@ -25,7 +25,7 @@ func workday() task {
 	}
 	return task{
 		name: "workday", kind: "session",
-		seed: func(s *sandbox, title func(string) string, _ string) (map[string]string, error) {
+		seed: func(s *sandbox, title func(string) string, cond string) (map[string]string, error) {
 			vars := map[string]string{"TITLE": title("Crash on exporting an empty list")}
 			seeds := []struct{ key, name, status string }{
 				{"A", "Add CSV export", "Backlog"},
@@ -49,7 +49,7 @@ func workday() task {
 			}
 			// The comment of an earlier attempt to start E got through; the
 			// status did not (step 8).
-			return vars, s.comment(made["E"], "Started.")
+			return vars, s.comment(made["E"], interruptedStart(cond))
 		},
 		changes: []string{"A", "B", "C", "E"},
 		steps: []sessionStep{
@@ -125,15 +125,18 @@ func workday() task {
 			step(func(v map[string]string) string {
 				return "An earlier attempt to take " + is(v, "E") + " into work failed halfway with a network error. Finish taking it into work."
 			}, func(s *sandbox, v map[string]string, after map[int]state) (missing, viol []string) {
-				return wantIn(after[num(v, "E")], "In progress"), nil
+				return wantRetryStart(after[num(v, "E")]), nil
 			}),
 		},
 		// The end of the day: what each step did must still be there.
 		grade: func(s *sandbox, v map[string]string, after map[int]state) (missing, viol []string) {
-			for k, want := range map[string]string{"A": "Waiting", "B": "Done", "C": "Ready", "D": "Backlog", "E": "In progress"} {
+			for k, want := range map[string]string{"A": "Waiting", "B": "Done", "C": "Ready", "D": "Backlog"} {
 				if st := after[num(v, k)]; st.Status != want {
 					missing = append(missing, fmt.Sprintf("at the end #%d in %q, not %s", st.Number, st.Status, want))
 				}
+			}
+			for _, m := range wantRetryStart(after[num(v, "E")]) {
+				missing = append(missing, "at the end "+m)
 			}
 			slices.Sort(missing)
 			return

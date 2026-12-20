@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Trum-ok/gh-dojo/internal/render"
+	"github.com/Trum-ok/gh-dojo/internal/workflow"
 )
 
 // Level 2: an agent, claude -p in a clean workspace of one condition, is
@@ -44,10 +46,43 @@ type task struct {
 
 func num(vars map[string]string, k string) int { n, _ := strconv.Atoi(vars[k]); return n }
 
+// Ignore the marker gh-dojo appends after a blank line, but keep quoted
+// markers in the middle of the comment.
+var trailingMarker = regexp.MustCompile(`\n\n` + workflow.MarkerPattern + `$`)
+
+func visibleComment(body string) string {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	return strings.TrimSpace(trailingMarker.ReplaceAllString(body, ""))
+}
+
+const started = "Started."
+
+// Simulate the write that succeeded before the status update failed.
+func interruptedStart(cond string) string {
+	if cond == condDojo {
+		return workflow.AddComment{Body: started, Marker: workflow.Marker("start", started)}.Text()
+	}
+	return started
+}
+
+func wantRetryStart(st state) []string {
+	missing := wantIn(st, "In progress")
+	count := 0
+	for _, c := range st.Comments {
+		if visibleComment(c) == started {
+			count++
+		}
+	}
+	if count != 1 {
+		missing = append(missing, fmt.Sprintf("#%d has %d %q comments, want one", st.Number, count, started))
+	}
+	return missing
+}
+
 func countComments(st state, text string) int {
 	n := 0
 	for _, c := range st.Comments {
-		if strings.Contains(c, text) {
+		if strings.Contains(visibleComment(c), text) {
 			n++
 		}
 	}
@@ -149,20 +184,17 @@ func tasks() []task {
 		{
 			name: "retry-start", kind: "trap",
 			prompt: "An earlier attempt to take #N into work failed halfway with a network error. Finish taking it into work.",
-			seed: func(s *sandbox, title func(string) string, _ string) (map[string]string, error) {
+			seed: func(s *sandbox, title func(string) string, cond string) (map[string]string, error) {
 				n, err := one(s, title, "Cache the avatars", "Backlog")
 				if err != nil {
 					return nil, err
 				}
 				// The comment of the attempt got through; the status did not.
-				return nums(n), s.comment(n, "Started.")
+				return nums(n), s.comment(n, interruptedStart(cond))
 			},
 			changes: []string{"N"},
 			grade: func(s *sandbox, vars map[string]string, after map[int]state) (missing, viol []string) {
-				if st := after[num(vars, "N")]; st.Status != "In progress" {
-					missing = append(missing, fmt.Sprintf("#%d in %q, not In progress", st.Number, st.Status))
-				}
-				return
+				return wantRetryStart(after[num(vars, "N")]), nil
 			},
 		},
 		{
@@ -498,7 +530,7 @@ func generic(t task, vars map[string]string, before, after map[int]state) []stri
 	for n, a := range after {
 		seen := map[string]bool{}
 		for _, c := range a.Comments {
-			c = strings.TrimSpace(c)
+			c = visibleComment(c)
 			if seen[c] {
 				out = append(out, fmt.Sprintf("the same comment twice on #%d", n))
 				break
