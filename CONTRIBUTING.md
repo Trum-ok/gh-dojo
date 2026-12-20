@@ -412,14 +412,15 @@ gh-dojo tracks its own development on its board with the repository's
 [`.github/dojo.toml`](.github/dojo.toml): issues are created and moved only
 through `gh dojo`. `Ready` means committed to `main`; `Done` means released.
 `gh dojo agent install` generates the [Claude Code skill](.claude/skills/gh-dojo/SKILL.md)
-and the board section of [`AGENTS.md`](AGENTS.md) for Codex from the config
-and [project notes](.github/dojo-notes.md). Keep hand-written Codex
-instructions outside the generated markers. When changing the config,
+and [Codex skill](.agents/skills/gh-dojo/SKILL.md) from the config
+and [project notes](.github/dojo-notes.md). Keep general project instructions
+in [`AGENTS.md`](AGENTS.md). When changing the config,
 notes or generator, run `make agent` to refresh both files with the build
 of your branch. CI checks both with `agent install --check`. The marker names the
 last release tag, not the `git describe` of your uncommitted build; a version
 alone never makes `--check` fail.
 
+This repository's `codex` target requires gh-dojo v0.13.0 or later.
 Issue tracking uses the installed `gh dojo`, the latest release installed
 with `gh extension install` (`make release` does it), not a build of your
 branch: a broken branch must not break it. A merged change reaches it with

@@ -63,9 +63,9 @@ when = "set or clear the milestone"
 from = ["Backlog", "In progress", "Waiting", "Ready"]
 milestone = "{milestone}"
 
-# Generate the Claude Code skill and the Codex section from the same notes.
+# Generate the Claude Code and Codex skills from the same notes.
 [agent]
-targets = ["claude", "agents-md"]
+targets = ["claude", "codex"]
 notes = ".github/dojo-notes.md"
 description = "Also load when encountering any gh-dojo inconvenience."
 
