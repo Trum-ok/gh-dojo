@@ -10,9 +10,8 @@ Projects.** Your agent says what happened, `gh dojo start 42`, and gh-dojo
 applies the process from `.github/dojo.toml`: the status, the comment, the
 blockers, the sprint.
 
-Over a day of board work, Claude Code with gh dojo took **37–44% less time**
-and **33–44% less money** than with plain `gh` and a careful `CLAUDE.md`, and
-got every step right ([benchmark](#benchmark)). Works with **Claude Code**,
+In a small [Claude Code benchmark](#benchmark), sessions with gh dojo
+were faster and used fewer output tokens. Works with **Claude Code**,
 **Codex**, **Cursor**, **GitHub Copilot** or any agent with a shell.
 
 <picture>
@@ -38,21 +37,20 @@ settings.
 
 ## Benchmark
 
-Claude Code did a day of board work in one session: eight messages, two of
-them traps, the board graded after each. Against plain `gh` with a careful
-`CLAUDE.md` (the process, the board's IDs and tested command recipes), gh dojo
-took 37–44% less time and 33–44% less money, and got every step right:
+In November 2026 we ran one eight-message script on a kanban board five
+times per model and condition. Median session time with gh dojo was 51 s
+for Sonnet and 66 s for Haiku. With plain `gh` and a `CLAUDE.md` containing
+the process, board IDs and tested recipes, the medians were 80 s and 117 s.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/bench-workday-dark.svg">
   <img alt="Running time of one agent session after each of eight messages, median of 5 sessions. Sonnet: 51 s with gh dojo against 80 s with gh and CLAUDE.md. Haiku: 66 s against 117 s. The gap widens with every message" src="docs/media/bench-workday-light.svg">
 </picture>
 
-The gap widens with every message: with gh the agent writes GraphQL and the
-board's IDs, as above, into every command, three to four times the output
-tokens, and rereads them all later. For a task of one message the two are
-even. Preset kanban, 5 sessions per model, measured on 2026-11-16; the
-tasks, numbers and limits are in [docs/bench.md](docs/bench.md).
+The original grader missed duplicate comments. A saved board read shows
+that one Haiku session with gh dojo posted a second `Started.` on retry.
+We cannot verify every retry. See [the evidence, costs and reproduction
+steps](docs/bench.md#level-2-agents) before interpreting the timings.
 
 ## Built for agents
 

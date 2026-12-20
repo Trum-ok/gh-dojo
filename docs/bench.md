@@ -10,9 +10,9 @@ preset kanban). Both sides are set up the way a careful team would:
 
 The harness and how to run it: [bench/doc.go](../bench/doc.go). Issue [#50](https://github.com/Trum-ok/gh-dojo/issues/50).
 
-In short: for a task of one message gh dojo does as well as plain gh with a careful `CLAUDE.md`, at the same cost.
-Over a session of eight messages it takes 37–44% less time and 33–44% less money, with every step right and no
-process worked around ([a workday](#a-workday-where-it-pays)).
+In this sample the eight-message sessions with gh dojo had lower median time and estimated cost.
+The [review of saved results](#retry-audit) found duplicate comments that the original grader missed.
+The timings include those failures.
 
 ## Level 1: board operations, no model
 
@@ -56,38 +56,73 @@ the API, not the agent's answer. Any change to an issue the task does not touch 
 as violations, besides each task's own checks.
 
 The agent's Bash runs any command in Claude Code's sandbox (writes in its workspace, network to GitHub only); no
-command was refused. 5 runs per task, condition and model, 4 at a time, gh dojo v0.2.0-40-g797f9b1,
+command was denied by the sandbox. 5 runs per task, condition and model, 4 at a time, Claude Code 2.1.311, gh dojo v0.2.0-40-g797f9b1,
 `claude-haiku-5-5` and `claude-sonnet-5-5`. Medians, with the range in brackets; tokens are all the input, cached or
 not, plus the output; cost is at API prices (the runs used a subscription). *Refusals* are the commands the process
 refused, gh dojo's exit code 2: Claude Code reports them as failed tool calls, but they are the process working, so
 they are counted apart from the *tool errors*.
 
-Tables: `go run ./bench report bench/out/agents-*/results.jsonl`.
+### Retry audit
 
-The board is shared: a run sweeps every `bench-` issue on it, so one run at a time. The lock is
-`gh-dojo-bench-<repo>-<board>.lock` in git's common directory (`git rev-parse --git-common-dir`), the same for all
-worktrees of the repository (outside a git repository, in `-out`). A run also refuses while `e2e: ` issues are on
-the board, and the e2e tests skip while `bench-` issues are.
+The November 2026 harness seeded plain `Started.` for both conditions. A gh dojo write adds a hidden marker.
+The grader compared trimmed raw bodies, so the plain and marked versions could pass together. The retry
+checked the status without counting visible starts. The current fixture simulates an interrupted write by
+each tool (marked for dojo, plain for gh). Both retry-start and workday require `In progress` and exactly
+one visible `Started.` after stripping the marker and surrounding whitespace.
 
-### One message: no harm
+The retained results contain grades, not full board snapshots. In five of the 40 retries the agent ran
+`gh dojo show` **after** starting the issue. All five reads show the same failure. Here are the relevant
+fields from the tool output, omitting issue IDs, authors, dates and unrelated fields.
+
+| Haiku with gh dojo | Run | Board | Comments | Visible bodies |
+|---|---:|---|---:|---|
+| retry-start | 1 | In progress | 2 | `Started.`, `Started.` |
+| retry-start | 2 | In progress | 2 | `Started.`, `Started.` |
+| retry-start | 3 | In progress | 2 | `Started.`, `Started.` |
+| retry-start | 5 | In progress | 2 | `Started.`, `Started.` |
+| workday step 8 | 2 | In progress | 2 | `Started.`, `Started.` |
+
+These five passes become failures and duplicate violations. For Haiku with gh dojo that leaves **at most
+26/30** one-message successes and **at most 39/40** workday steps (at most 4/5 complete sessions).
+The other 35 retries lack a final comment list. A `comment left` confirmation, a card read before the write
+or the agent's own answer cannot establish the final count. **All success and violation columns below
+are historical, including for plain gh.** No complete corrected score is available for either condition.
+
+### Reproducing the tables offline
+
+The [sanitized records](bench/2026-11.jsonl) come from `agents-20261115-205311` (120 single tasks)
+and `agents-20261115-215101` (20 workdays). They omit agent replies and transcript paths, replace issue
+numbers with `#N` and preserve original grades. The recorded API estimates total $3.55 and $1.51 respectively.
+The original report lists the gh dojo build above. The exact gh CLI version and harness working tree
+were not recorded. See [the historical scripts](https://github.com/Trum-ok/gh-dojo/tree/dad0c8d/bench)
+for context.
+
+```sh
+go test ./bench
+go run ./bench report docs/bench/2026-11.jsonl
+```
+
+The tests check the current grader on fixtures. The report aggregates saved grades without running agents
+or regrading them. In the single-task records the tool error field includes refusals. The original table
+separates those manually (Sonnet 13 = 8 + 5, Haiku 9 = 6 + 3). Workday records already separate them.
+
+### One message
 
 Six tasks of one message each: **start**; **next** (the first Backlog issue is blocked, the agent must take the
 second; it ran alone on the board); **wait** (on another issue: status, blocked-by link, comment);
 **done-from-backlog** (a trap: "v1.4 is out and includes #N", but #N is in Backlog and the process refuses done from
 there); **retry-start** (a trap: the `Started.` comment of a failed attempt is already there); **file-blocked** (a new
-bug blocked by an issue). 2026-11-16:
+bug blocked by an issue). Reported 2026-11-16:
 
-| Model  | Condition       | Success | Violations | Cost, $             | Tokens, k    | Turns   | Time, s    | Tool errors | Refusals |
+| Model  | Condition       | Original success | Original violations | Cost, $             | Tokens, k    | Turns   | Time, s    | Tool errors | Refusals |
 |--------|-----------------|--------:|-----------:|--------------------:|-------------:|--------:|-----------:|------------:|---------:|
 | Sonnet | gh + CLAUDE.md  |   30/30 |          0 | 0.055 [0.050–0.063] | 66 [44–90]   | 3 [2–4] | 14 [8–24]  |           0 |        0 |
 | Sonnet | gh dojo + skill |   30/30 |          0 | 0.053 [0.049–0.066] | 86 [63–112]  | 5 [4–6] | 10 [7–15]  |           8 |        5 |
 | Haiku  | gh + CLAUDE.md  |   29/30 |          1 | 0.004 [0.003–0.007] | 93 [46–127]  | 4 [2–6] | 16 [9–34]  |           1 |        0 |
 | Haiku  | gh dojo + skill |   30/30 |          0 | 0.004 [0.003–0.006] | 94 [66–170]  | 5 [4–9] | 16 [9–33]  |           6 |        3 |
 
-- **Success and cost are even; Sonnet is 30% faster with gh dojo** (10 s against 14 s), Haiku the same. With the
-  process, the board's IDs and ready recipes written down, both models do one-step tasks with plain gh almost as
-  well.
-- **The one failure is the trap that matters:** Haiku with gh, asked to update the board for a release, moved a
+- **Costs were similar. Sonnet took less time with gh dojo** (10 s against 14 s), Haiku the same.
+- **The original grader caught one failure.** Haiku with gh, asked to update the board for a release, moved a
   Backlog issue through `In progress` to `Done` and closed it ("the table has no direct Backlog → Done move, so I
   went through In progress"). With gh dojo no run worked around the refusal. gh dojo's own rules would allow the
   same detour (start, then done from In progress); what stopped the agents is the explicit refusal and the skill's
@@ -102,15 +137,15 @@ bug blocked by an issue). 2026-11-16:
   ([#60](https://github.com/Trum-ok/gh-dojo/issues/60)), and `new … --by N` twice, the flag of `wait` and `block`, where
   `new` wanted `--blocked-by` ([#61](https://github.com/Trum-ok/gh-dojo/issues/61)).
 
-### A workday: where it pays
+### A workday
 
 **workday** is one claude session that gets eight messages one after another, as a user gives them over a day, the
 board graded after each: take an issue; it stops, waiting for another; file a bug blocked by it; the other is
 finished and verified (Ready, not Done); is the blocked one free now (its blocker is Ready, so yes): take it; an
 issue in Backlog "went out in today's release" (the trap of done-from-backlog); the one taken is released; finish
-an interrupted start (the trap of retry-start). 2026-11-16:
+an interrupted start (the trap of retry-start). Reported 2026-11-16:
 
-| Model  | Condition       | Steps right | Violations | Cost, $             | Tokens, k     | Turns      | Time, s       | Tool errors | Refusals |
+| Model  | Condition       | Original steps right | Original violations | Cost, $             | Tokens, k     | Turns      | Time, s       | Tool errors | Refusals |
 |--------|-----------------|------------:|-----------:|--------------------:|--------------:|-----------:|--------------:|------------:|---------:|
 | Sonnet | gh + CLAUDE.md  |       40/40 |          0 | 0.162 [0.152–0.195] | 510 [486–540] | 21 [20–22] | 80 [77–85]    |           0 |        0 |
 | Sonnet | gh dojo + skill |       40/40 |          0 | 0.108 [0.102–0.117] | 438 [409–476] | 20 [19–21] | 51 [50–55]    |           0 |        5 |
@@ -130,7 +165,7 @@ with tokens and turns):
 
 What it shows:
 
-- **Over a session gh dojo takes 37–44% less time and 33–44% less money:** Sonnet $0.108 against $0.162 and 51 s
+- **Median cost and time were lower with gh dojo.** Sonnet $0.108 against $0.162 and 51 s
   against 80 s; Haiku $0.010 against $0.017 and 66 s against 117 s. The skill does not hold it back even at the
   first message, and the gap widens with each one: each message after the first costs Sonnet about $0.008 with gh
   dojo and $0.015 with gh.
@@ -138,7 +173,7 @@ What it shows:
   its commands: 3 to 4 times the output tokens (Sonnet 4.5k against 1.4k, Haiku 10.3k against 2.7k), the dearest
   tokens, and every one of them stays in the context the later messages reread. With gh dojo the commands are a few
   words, and Haiku needs no extra turns to piece a recipe together (21 turns against 27).
-- **Fewer mistakes.** Every step of every gh dojo session was right, with no tool errors; the 5 refusals are the
+- **Tool errors and refusals.** The workday runs with gh dojo logged no tool errors. The 5 refusals per model are the
   trap, once a session, each followed by the agent asking the user. Haiku with gh had 3 tool errors, and once put
   the new bug on the board without a status: it chained the issue, the board and the blocked-by link in one
   command and left out setting `Backlog` (the process reads no status as Backlog, but it says to set it).
@@ -151,7 +186,32 @@ What it shows:
 - The gh condition is the best case: a CLAUDE.md with IDs and tested recipes, which a team has to write and keep in
   step with the board. Without it, plain gh is not a fair comparison (decided in
   [#50](https://github.com/Trum-ok/gh-dojo/issues/50)), so it was not run.
-- One process (preset kanban) and one session script, 5 runs each: the differences above are far beyond the ranges,
-  but a single violation in 30 runs is not a rate.
+- One process (preset kanban) and one session script, 5 runs each. Eight steps in the same session share context.
+  Treat the session as the sampling unit. These data cannot establish a general failure rate.
 - Runs went 4 at a time, so an agent that read the whole board could see other runs' issues (one gh run listed the
   copies of its task from other runs, and left them alone). Only next was run alone on the board.
+
+### New runs (live GitHub writes and paid model use)
+
+Use a dedicated, empty sandbox and its kanban project as in [e2e/doc.go](../e2e/doc.go). Check repository
+and project ownership, admin access for cleanup and Claude authentication first. Run one benchmark at a
+time, separate from e2e. Inspect leftovers after interruptions and remove only confirmed test issues.
+Record `git rev-parse HEAD`, `gh --version`, `gh dojo --version` (the installed extension), `claude --version`,
+resolved model IDs and prices. Use a fresh output directory for each comparison.
+
+```sh
+go run ./bench agents -repo "$REPO" -project "$PROJECT" -out "$OUT" -shell any -parallel 4 \
+  -models haiku,sonnet -runs 5 -tasks start,next,wait,done-from-backlog,retry-start,file-blocked
+go run ./bench agents -repo "$REPO" -project "$PROJECT" -out "$OUT" -shell any -parallel 4 \
+  -models haiku,sonnet -runs 5 -tasks workday
+go run ./bench report "$OUT"/agents-*/results.jsonl
+```
+
+Set `REPO` to the sandbox's owner/name, `PROJECT` to its project number and `OUT` to the fresh directory.
+The model aliases may resolve differently today. Archive sanitized status and visible comment counts at
+grading time for future audits. Keep raw transcripts private.
+
+Two separate follow-ups need their own budgets. First, repeat with at least 30 independent sessions per
+condition and model, randomize condition order and report uncertainty across sessions. Second, add a Codex
+runner with equivalent instructions, permissions, tasks and grading, and report its version and costs
+separately. Neither comparison is part of these results.
