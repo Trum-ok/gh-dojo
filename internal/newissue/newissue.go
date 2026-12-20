@@ -143,6 +143,7 @@ type Issue struct {
 	Labels  []string
 	// labelsMissing are the labels a resumed issue lacks, for a dry run.
 	labelsMissing []string
+	labelsAdded   bool // this run added labels to a resumed issue
 
 	Assigned      []string // the --assignee logins assigned now, as GitHub spells them
 	AssignedFound []string // those a resumed issue had already
@@ -212,7 +213,7 @@ func (r *Issue) Wrote() bool {
 		return false
 	}
 	return !r.Resumed || r.added || r.StatusSet || r.Unarchived || r.MilestoneSet || len(r.Assigned) > 0 ||
-		len(r.Linked) > 0 || r.ParentSet
+		len(r.Linked) > 0 || r.ParentSet || r.labelsAdded
 }
 
 // Title is the issue's title on GitHub when found, else the one given.
@@ -520,6 +521,7 @@ func (r *Issue) apply(ctx context.Context, s *board.Schema, statusField *board.F
 		if err := r.env.Client.Mutate(ctx, effects.AddLabelsMutation, vars, nil); err != nil {
 			return &stepError{step: "adding labels " + strings.Join(plan.Labels, ", ") + " failed", err: err}
 		}
+		r.labelsAdded = true
 	}
 	if !plan.Create && plan.Milestone != "" {
 		vars := map[string]any{"issue": r.id, "milestone": in.milestone.ID}
