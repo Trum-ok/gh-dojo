@@ -340,7 +340,7 @@ func checkAgentFiles(r *doctor.Report, cfg *config.Config, cmdRoot *cobra.Comman
 	if len(files) == 0 {
 		return
 	}
-	var ok, stale []string
+	var ok, stale, staleAgents []string
 	for _, f := range files {
 		switch f.State() {
 		case agent.StateUpToDate:
@@ -355,10 +355,11 @@ func checkAgentFiles(r *doctor.Report, cfg *config.Config, cmdRoot *cobra.Comman
 				by = ", written by gh dojo " + f.WrittenBy
 			}
 			stale = append(stale, f.Path+" ("+stateText(f.State())+by+")")
+			staleAgents = append(staleAgents, f.Agent)
 		}
 	}
 	if len(stale) > 0 {
-		r.AddWarn("agent", "gh dojo agent install", "not up to date with %s or this gh-dojo version: %s",
+		r.AddWarn("agent", agentInstallFix(staleAgents), "not up to date with %s or this gh-dojo version: %s",
 			config.FileName, strings.Join(stale, ", "))
 		return
 	}

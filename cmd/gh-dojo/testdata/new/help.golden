@@ -17,11 +17,13 @@ is another repository of board.repos, whose labels, milestones and
 assignees count; a bare number in --blocked-by and --parent stays in the
 default one. A title starting with - goes after --, every flag before it.
 
-A repeat is safe: the body ends with a hidden marker of the title, and a
-run that finds it on one of the repo's 20 newest open issues, written by
-you (the same title, ignoring case and spacing), finishes that issue
-instead of creating another; a milestone, parent or assignees it has stay.
-A run that fails after creating the issue exits with code 5: run it again.
+After a partial creation, repeat with --resume N and the original title
+and flags. This requires your open issue in the target repo with the
+hidden title marker (case and spacing ignored). It never creates an issue.
+If N is unknown, check GitHub for your issue by title before retrying.
+Without --resume, new looks only at the repo's 20 newest open issues
+across all authors. It finishes your matching issue, keeping any existing
+milestone, parent and assignees. Outside that window it can create a duplicate.
 --dry-run prints the plan, the issue it would create or what finishing the
 earlier one would do, after the same checks.
 
@@ -52,6 +54,7 @@ Flags:
       --milestone title    an open milestone of the repo, by title; none for no milestone
       --parent issue       make it a sub-issue of the parent issue: 12, "#12", owner/repo#12 or its URL
       --repo owner/repo    create the issue in owner/repo, one of board.repos (default: the first)
+      --resume N           finish issue N in the target repo without creating a new issue
       --type string        issue type: any repo label not starting with area:
 
 Global flags: --jq, --json, --template (see gh dojo --help)

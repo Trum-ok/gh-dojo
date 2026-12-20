@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/Trum-ok/gh-dojo/internal/newissue"
 	"github.com/Trum-ok/gh-dojo/internal/render"
 	"github.com/Trum-ok/gh-dojo/internal/testutil"
+	"github.com/Trum-ok/gh-dojo/internal/workflow"
 	"github.com/spf13/cobra"
 )
 
@@ -67,6 +69,89 @@ func warmSchema(t *testing.T, srv *graphtest.Server) int {
 		t.Fatal(err)
 	}
 	return srv.Requests()
+}
+
+// resumeClient simulates #15 followed by newer issues from other authors.
+// All of those carry the same marker, too.
+type resumeClient struct {
+	t      *testing.T
+	newer  int
+	target map[string]any
+}
+
+func (c resumeClient) Query(_ context.Context, q string, vars map[string]any, out any) error {
+	repo := map[string]any{"id": "R"}
+	if n, ok := vars["resume"]; ok {
+		if n != 15 || !strings.Contains(q, "issue(number: $resume) { state") || strings.Contains(q, "$window") {
+			c.t.Fatalf("unexpected direct lookup: %s %v", q, vars)
+		}
+		repo["issue"] = c.target
+	} else {
+		nodes := []map[string]any{c.target}
+		for i := range c.newer {
+			nodes = append(nodes, map[string]any{"number": 16 + i, "body": workflow.NewMarker("Fix login"), "viewerDidAuthor": false})
+		}
+		window := vars["window"].(int)
+		repo["issues"] = map[string]any{"nodes": nodes[max(0, len(nodes)-window):]}
+	}
+	raw, err := json.Marshal(map[string]any{"repository": repo})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}
+
+func (c resumeClient) Mutate(context.Context, string, map[string]any, any) error {
+	c.t.Fatal("unexpected write")
+	return nil
+}
+
+func TestNewResumeByNumber(t *testing.T) {
+	withConfig(t, dojoConfig)
+	for _, n := range []string{"", "0", "-1", "xyz", "2147483648"} {
+		if code, out := runOut("new", "Fix login", "--resume", n); code != render.ExitUsage {
+			t.Errorf("invalid number %q: %s", n, out)
+		}
+	}
+	withApp(t, boardFixture)
+	app := newApp()
+	newApp = func() *App { return app }
+	target := map[string]any{"id": "I", "number": 15, "title": "Fix login", "state": "OPEN",
+		"viewerDidAuthor": true, "body": workflow.NewMarker("Fix login")}
+	client := &resumeClient{t: t, target: target}
+	app.Client = client
+	for _, tt := range []struct {
+		newer  int
+		resume bool
+		want   string
+	}{
+		{19, false, `"number":15`},
+		{20, false, `"number":null`},
+		{20, true, `"number":15`},
+	} {
+		client.newer = tt.newer
+		args := []string{"new", "Fix login", "--dry-run", "--json"}
+		if tt.resume {
+			args = append(args, "--resume", "15")
+		}
+		code, out := runOut(args...)
+		if code != render.ExitOK || !strings.Contains(strings.ReplaceAll(string(out), " ", ""), tt.want) {
+			t.Errorf("%+v: %s", tt, out)
+		}
+	}
+	for key, value := range map[string]any{"state": "CLOSED", "viewerDidAuthor": false, "body": "wrong marker", "number": 16} {
+		old := target[key]
+		target[key] = value
+		code, out := runOut("new", "Fix login", "--resume", "15")
+		if code != render.ExitUsage && code != render.ExitNotFound {
+			t.Errorf("%s: %s", key, out)
+		}
+		target[key] = old
+	}
+	client.target = nil
+	if code, out := runOut("new", "Fix login", "--resume", "15"); code != render.ExitNotFound {
+		t.Errorf("missing: %s", out)
+	}
 }
 
 func TestNewSuccess(t *testing.T) {

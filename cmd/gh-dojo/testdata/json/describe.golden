@@ -293,7 +293,7 @@ code: 0
     {
       "code": 5,
       "meaning": "partially applied",
-      "next": "re-run the same command; it finishes the rest"
+      "next": "retry the command (for new, use --resume N)"
     }
   ]
 }

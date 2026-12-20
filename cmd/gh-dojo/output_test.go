@@ -599,6 +599,47 @@ func TestFilterAfterWrite(t *testing.T) {
 	}
 }
 
+type brokenOutput struct{ calls int }
+
+func (w *brokenOutput) Write([]byte) (int, error) {
+	w.calls++
+	return 0, fmt.Errorf("output unavailable")
+}
+
+func TestJSONWriterAfterWrite(t *testing.T) {
+	for _, tt := range []struct {
+		name, fixture string
+		want          render.Code
+	}{
+		{"success", newSuccessFixture, render.ExitOK},
+		{"partial", newStatusFails, render.ExitPartial},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			withConfig(t, dojoConfig)
+			withApp(t, boardFixture, tt.fixture)
+			var stdout brokenOutput
+			var stderr bytes.Buffer
+			code := run(newRootCmd, append(slices.Clone(newFixArgs), "--json"), &stdout, &stderr)
+			msg := stderr.String()
+			if code != tt.want || stdout.calls != 1 || !strings.Contains(msg, "warning: new made changes; cannot write the JSON result: output unavailable") {
+				t.Errorf("code %d, %d writes, stderr %q", code, stdout.calls, msg)
+			}
+			if tt.want == render.ExitPartial && (!strings.Contains(msg, "#15 created, but setting status Backlog failed") || !strings.Contains(msg, "HTTP 502")) {
+				t.Errorf("missing original failure in %q", msg)
+			}
+		})
+	}
+}
+
+func TestFilterAfterResumingLabelsOnly(t *testing.T) {
+	withConfig(t, dojoConfig)
+	withApp(t, boardFixture, newDoneFixture, "testdata/graphql/new_add_label.json")
+	code, stdout, stderr := runStreams(append(slices.Clone(newFixArgs), "--area", "board", "--jq", ".nope[]")...)
+	if code != render.ExitOK || stdout != "" || !strings.Contains(stderr, "warning: new applied; --jq failed on its result") {
+		t.Errorf("code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // TestTemplateBuffered: a template that fails part way leaves stdout
 // empty, not cut in the middle.
 func TestTemplateBuffered(t *testing.T) {

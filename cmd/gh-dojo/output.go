@@ -197,7 +197,7 @@ func emitResult(cmd *cobra.Command, v any, text func(w io.Writer), runErr error)
 }
 
 // emitWrite is emitResult for a command that writes; wrote says it wrote
-// something. --jq or --template failing on the data after a write is a
+// something. A JSON output failure after a write is a
 // warning naming what was applied, and the exit code stays the command's:
 // never 1 after a write, which an agent could take for "nothing done".
 func emitWrite(cmd *cobra.Command, v any, text func(w io.Writer), runErr error, wrote bool) error {
@@ -208,7 +208,9 @@ func emitWrite(cmd *cobra.Command, v any, text func(w io.Writer), runErr error, 
 		return runErr
 	}
 	data, err := encodeResult(v, runErr)
+	failure := "cannot encode the result as JSON"
 	if err == nil {
+		failure = "cannot write the JSON result"
 		err = o.write(w, data)
 	}
 	var fe *formatError
@@ -218,7 +220,17 @@ func emitWrite(cmd *cobra.Command, v any, text func(w io.Writer), runErr error, 
 	case err == nil:
 		return reportedError{runErr} // its JSON is out: run prints only the text
 	case !errors.As(err, &fe):
-		return render.Internal("cannot encode the result as JSON").WithCause(err)
+		if wrote {
+			render.Warn(cmd.ErrOrStderr(), "%s made changes; %s: %v", cmd.Name(), failure, err)
+		} else if runErr != nil {
+			render.Warn(cmd.ErrOrStderr(), "%s: %v", failure, err)
+		} else {
+			return render.Internal("%s: %v", failure, err).WithCause(err)
+		}
+		if runErr != nil {
+			return reportedError{runErr} // stdout may already contain a partial result
+		}
+		return nil
 	case wrote:
 		render.Warn(cmd.ErrOrStderr(), "%s applied; %s failed on its result: %v", cmd.Name(), fe.flag, fe.err)
 		return runErr
@@ -229,8 +241,8 @@ func emitWrite(cmd *cobra.Command, v any, text func(w io.Writer), runErr error, 
 	return render.Usage("%s", fe).WithFix(cmd.CommandPath() + " --help").WithCause(err)
 }
 
-// reportedError is a command's error already in the JSON it printed:
-// run prints it on stderr only.
+// reportedError tells run to print the command's error on stderr only:
+// the JSON was already sent to stdout or that output failed.
 type reportedError struct{ error }
 
 func (e reportedError) Unwrap() error { return e.error }

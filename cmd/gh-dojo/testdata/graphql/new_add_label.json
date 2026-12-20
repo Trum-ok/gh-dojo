@@ -1,0 +1,19 @@
+{
+  "comment": "Hand-crafted AddLabels response for new_done.json when also requesting area:board.",
+  "handcrafted": true,
+  "interactions": [
+    {
+      "operation": "AddLabels",
+      "query": "mutation AddLabels($issue: ID!, $labels: [ID!]!) {\n  addLabelsToLabelable(input: {labelableId: $issue, labelIds: $labels}) { clientMutationId }\n}",
+      "variables": {
+        "issue": "I_kwDOVq9iIs8AAAABfNEW15",
+        "labels": ["LA_kwDOVq9iIs8AAAADCaREAb"]
+      },
+      "response": {
+        "data": {
+          "addLabelsToLabelable": { "clientMutationId": null }
+        }
+      }
+    }
+  ]
+}

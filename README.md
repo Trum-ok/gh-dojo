@@ -63,8 +63,10 @@ steps](docs/bench.md#level-2-agents) before interpreting the timings.
   the issue. An error names the allowed values and the command to run next,
   and each [exit code](docs/output.md#exit-codes) maps to one action, such
   as "ask the user" when the process refuses.
-- **Safe retries.** Repeating a command never posts a second comment or
-  creates a second issue, and finishes what a failed run left undone.
+- **Retries.** To finish a partial [`new`](docs/commands.md#new), repeat
+  with `--resume N` and the original title and flags. If the number is
+  unknown, check GitHub for your issue by title first. Automatic recovery
+  only searches the repo's 20 newest open issues across all authors.
 - **Self-describing.** `gh dojo describe` prints the project's verbs, when to
   use each, the lifecycle and the exit codes in a few lines; `gh dojo next`
   answers "what do I take now".

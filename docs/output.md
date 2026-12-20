@@ -31,13 +31,15 @@ fix: gh dojo wait --help
 | 2    | A process check refused     | Don't work around it; ask the user                           |
 | 3    | Issue or board not found    | Check the number (`gh dojo list`) or `board.owner`/`project` |
 | 4    | Network, rate limit or auth | Retry later, or `gh auth refresh -s project`                 |
-| 5    | Partially applied           | Re-run the same command; it finishes the rest                |
+| 5    | Partially applied           | Retry the command (for `new`, use `--resume N`)               |
 
 `gh dojo describe` prints this table too, and so does `gh dojo --help`
-when there is no config to describe. Retries are
-safe for every command: verbs skip every effect already in place, `comment`
+when there is no config to describe. On retry, verbs skip every effect already in place, `comment`
 skips its own repeated text, `block` and `unblock` skip links already as
-asked, and `new` resumes the issue it created. A partial write (code 5) names
+asked. For `new`, repeat the original title and flags with `--resume N`.
+Without it, automatic lookup covers only the newest 20 open issues across
+all authors. If the number is unknown, check GitHub by author and title
+first to avoid creating a duplicate. A partial write (code 5) names
 what was done and what was not:
 
 ```console
@@ -162,6 +164,10 @@ write it is a warning that names what was applied (`warning: start applied;
 --jq failed on its result: ...`) and the exit code stays the command's. When
 the command itself also failed, the `--jq` or `--template` failure is only a
 warning too, and the command's own exit code stays.
+
+If encoding or writing JSON fails after a confirmed change, check stderr
+for a warning. The exit code still describes the operation (0 for success,
+5 for a partial write). Stdout may be empty or incomplete.
 
 **Errors are JSON too.** With `--json`, `--jq` or `--template`, every output
 has an `error`: `null` when the command succeeded, else the error that ended
