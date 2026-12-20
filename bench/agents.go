@@ -349,9 +349,6 @@ func (s *sandbox) levelTwo(c levelTwoConfig) error {
 			}
 		}
 	}
-	if err := s.sweep(titlePrefix); err != nil {
-		return err
-	}
 
 	// Runs share the board. A task that reads the whole board (next) runs
 	// alone; the others only touch their own issues and run side by side.
@@ -430,11 +427,16 @@ func stopsRun(r agentResult) bool {
 // runAgent seeds the task, runs the agent and grades the board.
 func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir string) (r agentResult) {
 	r = agentResult{Task: t.name, Kind: t.kind, Cond: cond, Model: model, Run: run, Shell: shellMode}
-	tag := fmt.Sprintf("%s%s-%s-%s-%s-%d: ", titlePrefix, stamp(), t.name, model, cond, run)
+	s, err := s.job()
+	if err != nil {
+		r.HarnessError = err.Error()
+		return
+	}
+	tag := s.run.Tag()
 	// Only this run's issues: others may be running beside it.
 	defer func() {
-		if err := s.sweep(tag); err != nil && r.HarnessError == "" {
-			r.HarnessError = "sweep: " + err.Error()
+		if err := s.cleanup(); err != nil && r.HarnessError == "" {
+			r.HarnessError = "cleanup: " + err.Error()
 		}
 	}()
 	w, err := newWorkspace(s, cond)
@@ -449,6 +451,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 		r.HarnessError = "seed: " + err.Error()
 		return
 	}
+	s.filed = vars["TITLE"]
 	settle()
 	before, err := s.snapshot(tag)
 	if err != nil {

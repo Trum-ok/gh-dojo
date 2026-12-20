@@ -22,8 +22,8 @@
 // linked to the repository.
 //
 // The repository is for the tests only: they create issues titled "e2e: …",
-// delete them when done, and first delete any "e2e: …" issue an earlier run
-// left behind. Deleting needs admin rights on the repository.
+// record the numbers they created and verify ownership before deleting them
+// with admin rights. Review leftovers from interrupted runs manually.
 //
 // The benchmark (bench/) uses the same repository and board and refuses to
 // start while "e2e: …" issues are there; the tests skip, with a message,

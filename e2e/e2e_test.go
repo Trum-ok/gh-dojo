@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+
+	"github.com/Trum-ok/gh-dojo/internal/fixture"
 )
 
-// titlePrefix starts the title of every issue the tests create; sweep
-// deletes the issues with it that an earlier run left behind.
 const titlePrefix = "e2e: "
 
 // bin is the gh-dojo binary TestMain builds from this module.
@@ -53,6 +53,7 @@ type sandbox struct {
 	repo  string // owner/name
 	owner string // the boards' owner
 	gql   *api.GraphQLClient
+	run   *fixture.Run
 }
 
 func newSandbox(t *testing.T) *sandbox {
@@ -77,25 +78,36 @@ func newSandbox(t *testing.T) *sandbox {
 
 func TestPresets(t *testing.T) {
 	s := newSandbox(t)
-	s.skipForBench(t)
-	s.sweep(t)
-	for _, p := range []struct {
+	presets := []struct {
 		preset, env string
 		sprints     bool
+		project     int
 	}{
-		{"kanban", "GH_DOJO_E2E_KANBAN", false},
-		{"sprints", "GH_DOJO_E2E_SPRINTS", true},
-	} {
-		t.Run(p.preset, func(t *testing.T) {
-			v := os.Getenv(p.env)
-			if v == "" {
-				t.Skipf("%s is not set", p.env)
-			}
-			project, err := strconv.Atoi(v)
-			if err != nil || project <= 0 {
+		{"kanban", "GH_DOJO_E2E_KANBAN", false, 0},
+		{"sprints", "GH_DOJO_E2E_SPRINTS", true, 0},
+	}
+	// Validate all configured project numbers before either preset can write.
+	for i, p := range presets {
+		if v := os.Getenv(p.env); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n <= 0 {
 				t.Fatalf("%s = %q, want a project number", p.env, v)
 			}
-			s.scenario(t, p.preset, project, p.sprints)
+			presets[i].project = n
+		}
+	}
+	for _, p := range presets {
+		t.Run(p.preset, func(t *testing.T) {
+			if p.project == 0 {
+				t.Skipf("%s is not set", p.env)
+			}
+			run, err := fixture.New(s.repo, p.project, titlePrefix+p.preset+" ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.skipForBench(t)
+			s.run = run
+			s.scenario(t, p.preset, p.project, p.sprints)
 		})
 	}
 }
@@ -104,11 +116,7 @@ func TestPresets(t *testing.T) {
 // to closing the issues, and deletes the issues it created.
 func (s *sandbox) scenario(t *testing.T, preset string, project int, sprints bool) {
 	d := newDojo(t, s.repo)
-	run := os.Getenv("GITHUB_RUN_ID")
-	if run == "" {
-		run = time.Now().UTC().Format("20060102-150405")
-	}
-	title := func(name string) string { return fmt.Sprintf("%s%s %s %s", titlePrefix, preset, run, name) }
+	title := func(name string) string { return s.run.Tag() + name }
 	ref := func(n int) string { return fmt.Sprintf("%s#%d", s.repo, n) }
 
 	// init writes the config at the root of the git repository and checks it
@@ -139,6 +147,11 @@ func (s *sandbox) scenario(t *testing.T, preset string, project int, sprints boo
 		t.Fatalf("doctor has no ok sprint check: %+v", doctor.Checks)
 	}
 
+	t.Cleanup(func() {
+		if err := s.run.Cleanup(s.gql.Do); err != nil {
+			t.Error(err)
+		}
+	})
 	// new: A and C free, B blocked by A.
 	a := s.create(t, d, title("A"), "--type", "enhancement", "--body", "Created by the gh-dojo e2e tests.")
 	b := s.create(t, d, title("B"), "--type", "bug", "--blocked-by", strconv.Itoa(a))
@@ -270,26 +283,16 @@ func (s *sandbox) create(t *testing.T, d *dojo, title string, args ...string) in
 		Status  *string `json:"status"`
 	}
 	d.json(&out, 0, append([]string{"new", title}, args...)...)
-	if out.Number > 0 {
-		n := out.Number
-		t.Cleanup(func() { s.delete(t, n) })
+	if !out.Created {
+		t.Fatalf("new %q reused an issue: %+v", title, out)
 	}
-	if !out.Created || out.Repo != s.repo || out.Status == nil || *out.Status != "Backlog" {
-		t.Fatalf("new %q = %+v, want created in %s, Backlog", title, out, s.repo)
+	if err := s.run.Record(out.Repo, out.Number, "", title); err != nil {
+		t.Fatal(err)
+	}
+	if out.Status == nil || *out.Status != "Backlog" {
+		t.Fatalf("new %q = %+v, want Backlog", title, out)
 	}
 	return out.Number
-}
-
-// sweep deletes the e2e issues an earlier run left behind.
-func (s *sandbox) sweep(t *testing.T) {
-	t.Helper()
-	left := s.withPrefix(t, titlePrefix)
-	if len(left) > 0 {
-		t.Logf("deleting %d issues an earlier run left: %v", len(left), left)
-	}
-	for _, n := range left {
-		s.delete(t, n)
-	}
 }
 
 // skipForBench skips the test while the benchmark's issues ("bench-…", the
@@ -343,35 +346,6 @@ func (s *sandbox) withPrefix(t *testing.T, prefix string) []int {
 		cursor = &end
 	}
 	return left
-}
-
-// delete deletes issue n of the sandbox; a failure fails the test, so a
-// token that cannot clean up is noticed.
-func (s *sandbox) delete(t *testing.T, n int) {
-	t.Helper()
-	owner, name, _ := strings.Cut(s.repo, "/")
-	var issue struct {
-		Repository struct {
-			Issue *struct {
-				ID string `json:"id"`
-			} `json:"issue"`
-		} `json:"repository"`
-	}
-	err := s.gql.Do(`query($owner: String!, $name: String!, $number: Int!) {
-		repository(owner: $owner, name: $name) { issue(number: $number) { id } }
-	}`, map[string]any{"owner": owner, "name": name, "number": n}, &issue)
-	if err != nil {
-		t.Errorf("delete %s#%d: read it: %v", s.repo, n, err)
-		return
-	}
-	if issue.Repository.Issue == nil {
-		return
-	}
-	err = s.gql.Do(`mutation($id: ID!) { deleteIssue(input: {issueId: $id}) { clientMutationId } }`,
-		map[string]any{"id": issue.Repository.Issue.ID}, nil)
-	if err != nil {
-		t.Errorf("delete %s#%d: %v", s.repo, n, err)
-	}
 }
 
 // dojo runs the gh-dojo binary in a git working copy of the sandbox, with a

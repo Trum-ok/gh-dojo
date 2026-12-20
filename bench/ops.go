@@ -357,15 +357,16 @@ type opResult struct {
 }
 
 // runOp seeds the operation, runs one condition's steps and checks the board.
-func (s *sandbox) runOp(w *workspace, o op, recipes []string, tag string) opResult {
+func (s *sandbox) runOp(w *workspace, o op, recipes []string) opResult {
 	r := opResult{Op: o.name, Cond: w.cond}
-	title := func(name string) string { return tag + name }
+	title := func(name string) string { return s.run.Tag() + name }
 	fail := func(err error) opResult { r.Err = err.Error(); return r }
 
 	vars, err := o.seed(s, title)
 	if err != nil {
 		return fail(fmt.Errorf("seed: %w", err))
 	}
+	s.filed = vars["TITLE"]
 	settle()
 	steps := o.dojo
 	if w.cond == condGh {
