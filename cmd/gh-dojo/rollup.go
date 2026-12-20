@@ -18,7 +18,7 @@ import (
 // after a command changes issues, each parent of them moves to the status
 // its sub-issues give it (workflow.Engine.Rollup), and so on up the chain.
 //
-// A parent is read once per level with all its sub-issues (the rollup's
+// A parent is read once with all its sub-issues (the rollup's
 // own verb, workflow.ReadVerb), then planned and applied as a verb on it:
 // workflow.Engine.RollupVerb, with none of a verb's own effects. The issues
 // the command changed count as the command left them, so a read that lags
@@ -119,60 +119,108 @@ func (r *rollup) run(ctx context.Context, children []rollupChild, inRun []string
 	if r == nil {
 		return nil
 	}
-	done := map[string]bool{}
+	// Discover the affected chains before planning. A direct parent of
+	// one input can be a distant ancestor of another. Count the branches
+	// still due to report to it, even if a stale read omits a sub-issue.
+	type node struct {
+		run     *parentRun
+		up      *node
+		pending int
+		kids    []rollupChild
+	}
+	by := map[string]*node{}
 	for _, ref := range inRun {
-		done[strings.ToLower(ref)] = true
+		by[strings.ToLower(ref)] = nil // leave explicit parents to the verb
+	}
+	var nodes []*node
+	parent := func(name string) *node {
+		key := strings.ToLower(name)
+		if n, ok := by[key]; ok {
+			return n
+		}
+		n := &node{run: r.readParent(ctx, name)}
+		by[key] = n
+		nodes = append(nodes, n)
+		return n
+	}
+	for _, c := range children {
+		if n := parent(c.parent); n != nil {
+			n.kids = append(n.kids, c)
+		}
+	}
+	for i := 0; i < len(nodes); i++ { // parent can grow nodes
+		n := nodes[i]
+		if is := n.run.item.Issue; is != nil && is.Parent != "" {
+			n.up = parent(is.Parent)
+			if n.up != nil {
+				n.up.pending++
+			}
+		}
+	}
+
+	// Run leaves first. A failed or skipped branch releases its parent
+	// but does not cause a rollup on its own.
+	var ready []*node
+	for _, n := range nodes {
+		if n.pending == 0 {
+			ready = append(ready, n)
+		}
 	}
 	var out []*parentRun
-	for len(children) > 0 {
-		var order []string // parents in the order their first child came
-		by := map[string][]rollupChild{}
-		for _, c := range children {
-			key := strings.ToLower(c.parent)
-			if done[key] {
-				continue
-			}
-			if _, ok := by[key]; !ok {
-				order = append(order, c.parent)
-			}
-			by[key] = append(by[key], c)
-		}
-		children = nil
-		for _, parent := range order {
-			key := strings.ToLower(parent)
-			done[key] = true
-			pr, up, ok := r.one(ctx, parent, by[key])
+	for len(ready) > 0 {
+		n := ready[0]
+		ready = ready[1:]
+		if len(n.kids) > 0 {
+			pr, up, ok := r.applyParent(ctx, n.run, n.kids)
 			out = append(out, pr)
 			if pr.moved() && !quiet {
 				r.print(w, pr)
 			}
-			if ok {
-				children = append(children, up)
+			if ok && n.up != nil {
+				n.up.kids = append(n.up.kids, up)
+			}
+		}
+		if n.up != nil {
+			n.up.pending--
+			if n.up.pending == 0 {
+				ready = append(ready, n.up)
 			}
 		}
 	}
 	return out
 }
 
-// one rolls up parent, whose sub-issues kids changed: it reads it, plans
-// the rollup's verb and applies it (not in a dry run). up is the parent as
-// a sub-issue of its own parent, ok when there is one to roll up next: the
-// parent was not left alone, and nothing failed.
-func (r *rollup) one(ctx context.Context, parent string, kids []rollupChild) (pr *parentRun, up rollupChild, ok bool) {
+// one reads and rolls up a single parent for gh dojo parents.
+func (r *rollup) one(ctx context.Context, parent string, kids []rollupChild) (*parentRun, rollupChild, bool) {
+	return r.applyParent(ctx, r.readParent(ctx, parent), kids)
+}
+
+func (r *rollup) readParent(ctx context.Context, parent string) *parentRun {
 	ref, _ := issue.ParseRef(parent, r.def)
-	pr = &parentRun{item: &batch.Item{Ref: ref.In(r.def)}}
+	pr := &parentRun{item: &batch.Item{Ref: ref.In(r.def)}}
+	is, err := r.be.ReadIssue(ctx, workflow.ReadVerb(), pr.item.Ref, workflow.Args{})
+	if err != nil {
+		pr.item.Fail(err)
+	} else {
+		pr.item.Issue = &is
+	}
+	return pr
+}
+
+// applyParent overlays the settled children on the read, plans the
+// rollup and returns its contribution to the next parent, if any.
+func (r *rollup) applyParent(ctx context.Context, pr *parentRun, kids []rollupChild) (*parentRun, rollupChild, bool) {
+	var up rollupChild
 	for _, k := range kids {
 		pr.of = append(pr.of, k.sub.Ref)
 		if kr, ok := issue.ParseRef(k.sub.Ref, r.def); ok {
 			pr.ofIn = append(pr.ofIn, kr.In(r.def).String(issue.Repo{}))
 		}
 	}
-	is, err := r.be.ReadIssue(ctx, workflow.ReadVerb(), ref.In(r.def), workflow.Args{})
-	if err != nil {
-		pr.item.Fail(err)
+	if pr.failed() {
 		return pr, up, false
 	}
-	pr.item.Issue = &is
+	is := *pr.item.Issue
 	subs := withChildren(is.SubIssues, kids)
 	target, note := r.engine.Rollup(subs, is.UnreadSubIssues)
 	name := is.Name()
@@ -198,7 +246,7 @@ func (r *rollup) one(ctx context.Context, parent string, kids []rollupChild) (pr
 	}
 	if !r.dry && !p.Empty() {
 		replan := func() (*workflow.Plan, error) {
-			fresh, err := readPlan(ctx, r.be, r.engine, workflow.ReadVerb(), ref, workflow.Args{})
+			fresh, err := readPlan(ctx, r.be, r.engine, workflow.ReadVerb(), pr.item.Ref, workflow.Args{})
 			if err != nil {
 				return nil, err
 			}
@@ -332,11 +380,11 @@ func itemRefs(items []*batch.Item) []string {
 	return out
 }
 
-// itemChildren are the issues of items done, as their parents' rollup
+// itemChildren are the items done and settled issues, as their parents' rollup
 // counts them; none when an error stopped the run's writes (an item not
 // attempted: auth, a rate limit), which the parents' reads would only
 // repeat: the same command again finishes them.
-func itemChildren(items []*batch.Item, dry bool) []rollupChild {
+func itemChildren(items []*batch.Item, dry bool, settled ...rollupChild) []rollupChild {
 	if slices.ContainsFunc(items, func(it *batch.Item) bool { return it.Skipped }) {
 		return nil
 	}
@@ -346,7 +394,7 @@ func itemChildren(items []*batch.Item, dry bool) []rollupChild {
 			out = append(out, c)
 		}
 	}
-	return out
+	return append(out, settled...)
 }
 
 // parentJSON is a parent the rollup moved, planned or left alone with a

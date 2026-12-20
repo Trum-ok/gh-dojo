@@ -855,6 +855,11 @@ workflows moved there ("Item closed" after a `Fixes #12` commit; the status
 history marks the change automated) did not go through the process: the
 verb gets it as any issue.
 
+With [parent rollup](configuration.md#parents) enabled, repeat the same
+command if a release closed an issue but failed to update its parent.
+An already closed issue in the verb's target status still triggers the
+rollup. For a verb that only closes issues, the close reason must match.
+
 ### Ready, not in the release
 
 Work committed with no link to its issue (no keyword, no suffix, no pull
