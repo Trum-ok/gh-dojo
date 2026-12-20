@@ -621,14 +621,15 @@ func (d *agentDoc) writing(w *mdWriter) {
 	w.list(items)
 }
 
-// errors says what to do on an error, and that a repeat is safe, in a few
-// sentences: the error's own fix: line covers the rest. JSON is left to
-// --help: for everyday work the text is shorter.
+// errors distinguishes retries of new from commands that skip applied effects.
 func (d *agentDoc) errors(w *mdWriter) {
 	w.heading(1, "Errors and repeats")
 	w.para("On an error, do what its `fix:` line says. Exit code 2 is a process check refusing: never work " +
-		"around it (do not move the status another way); ask the user. On 4 (network, rate limit or auth) and 5 " +
-		"(partially applied), run the same command again, on 4 a bit later. A repeat is safe: what is already " +
-		"in place (a status, the latest comment, a link) is skipped, and `new` with the same title finishes the " +
-		"issue it created.")
+		"around it (do not move the status another way). Ask the user. On 4 (network, rate limit or auth), " +
+		"wait before retrying. On 5 (partially applied), retry to finish the remaining work. " +
+		"Except for `new`, repeat the same command. It skips applied changes.")
+	w.para("If `new` may have created an issue, repeat the original title and flags with `--resume N` " +
+		"to finish issue N without creating a duplicate. If the number is unknown, search GitHub by author " +
+		"and title first. Without `--resume`, `new` checks only the repository's 20 newest open issues " +
+		"across all authors and can miss an older issue.")
 }
