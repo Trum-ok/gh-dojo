@@ -1,4 +1,5 @@
 code: 4
 --- stdout
 --- stderr
-error: GitHub write failed (HTTP 502); it may have been applied, re-run the command to check
+error: GitHub write failed (HTTP 502); it may have been applied
+fix: check GitHub for your issue by title before retrying; if found, repeat with --resume N

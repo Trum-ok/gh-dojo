@@ -37,8 +37,16 @@ const NewContextQuery = `query NewIssueContext($owner: String!, $repo: String!, 
       nodes { id name }
     }
     ` + MilestonesSelection + `
-    issues(last: $window, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
-      nodes {
+    ` + recentIssues + `
+  }
+}`
+
+const recentIssues = `issues(last: $window, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
+      nodes {` + newIssueFields + `
+      }
+    }`
+
+const newIssueFields = `
         id
         number
         title
@@ -53,22 +61,15 @@ const NewContextQuery = `query NewIssueContext($owner: String!, $repo: String!, 
             project { id }
             fieldValueByName(name: $status) { ... on ProjectV2ItemFieldSingleSelectValue { name } }
           }
-        }
-      }
-    }
-  }
-}`
+        }`
 
 // newIssueMilestone is the milestone of a recent issue in NewContextQuery;
 // newIssueParent its parent, read after it for --parent, and
 // newIssueAssignees its assignees (GitHub allows 10), for --assignee.
-// newIssuesField starts the recent issues, which the assignable users for
-// --assignee go before.
 const (
 	newIssueMilestone = "        milestone { title dueOn }\n"
 	newIssueParent    = "        parent { id number repository { nameWithOwner } }\n"
 	newIssueAssignees = "        assignees(first: 10) { totalCount nodes { login } }\n"
-	newIssuesField    = "    issues(last: $window"
 )
 
 // assigneeAlias is the alias of the i-th --assignee login's lookup in
@@ -77,7 +78,8 @@ func assigneeAlias(i int) string { return fmt.Sprintf("assignee%d", i) }
 
 // NewRequest names what ReadNewContext reads besides NewContextQuery.
 type NewRequest struct {
-	Repo Repo // the repository the issue is created in
+	Resume int  // --resume issue number in Repo, or zero for the recent window
+	Repo   Repo // the repository the issue is created in
 	// StatusField is the board's status field name.
 	StatusField string
 	// Blockers are the --blocked-by issues and Parent the --parent one, nil
@@ -128,7 +130,6 @@ func newContextQuery(r NewRequest) string {
 	if len(r.Logins) > 0 || r.Viewer {
 		issueFields += newIssueAssignees
 	}
-	q = strings.Replace(q, newIssueMilestone, issueFields, 1)
 	var decls, repoFields strings.Builder
 	for i := range r.Logins {
 		alias := assigneeAlias(i)
@@ -139,9 +140,13 @@ func newContextQuery(r NewRequest) string {
 	if decls.Len() > 0 {
 		q = strings.Replace(q, "$window: Int!)", "$window: Int!"+decls.String()+")", 1)
 	}
-	if repoFields.Len() > 0 {
-		q = strings.Replace(q, newIssuesField, repoFields.String()+newIssuesField, 1)
+	selection := recentIssues
+	if r.Resume != 0 {
+		selection = "issue(number: $resume) { state" + newIssueFields + "\n    }"
+		q = strings.Replace(q, "$window", "$resume", 1)
 	}
+	q = strings.Replace(q, "    "+recentIssues, repoFields.String()+"    "+selection, 1)
+	q = strings.Replace(q, newIssueMilestone, issueFields, 1)
 	if len(links) == 0 && !r.Viewer {
 		return q
 	}
@@ -179,7 +184,7 @@ type NewContext struct {
 	// Milestones are the repository's open milestones: the first page.
 	Milestones    graph.Connection[OpenMilestone]
 	allMilestones []OpenMilestone // all of them, once read past the first page
-	// Issues are the repository's newest open issues, oldest first.
+	// Issues are the newest open issues, oldest first, or just the --resume target.
 	Issues []*newIssueNode
 	// Links are the NewRequest.Blockers issues, in order.
 	Links []*Linked
@@ -205,6 +210,7 @@ type BoardItem struct {
 }
 
 type newIssueNode struct {
+	State           string `json:"state"` // explicit --resume only
 	ID              string `json:"id"`
 	Number          int    `json:"number"`
 	Title           string `json:"title"`
@@ -243,6 +249,7 @@ type newIssueNode struct {
 func ReadNewContext(ctx context.Context, q graph.Querier, req NewRequest) (*NewContext, error) {
 	links := req.links()
 	var r *struct {
+		Issue      *newIssueNode                   `json:"issue"`
 		ID         string                          `json:"id"`
 		Labels     graph.Connection[Label]         `json:"labels"`
 		Milestones graph.Connection[OpenMilestone] `json:"milestones"`
@@ -251,7 +258,12 @@ func ReadNewContext(ctx context.Context, q graph.Querier, req NewRequest) (*NewC
 		} `json:"issues"`
 	}
 	repo := req.Repo
-	vars := map[string]any{"owner": repo.Owner, "repo": repo.Name, "status": req.StatusField, "window": NewDedupWindow}
+	vars := map[string]any{"owner": repo.Owner, "repo": repo.Name, "status": req.StatusField}
+	if req.Resume != 0 {
+		vars["resume"] = req.Resume
+	} else {
+		vars["window"] = NewDedupWindow
+	}
 	links.AddVars(vars)
 	for i, login := range req.Logins {
 		vars[assigneeAlias(i)] = login
@@ -281,6 +293,15 @@ func ReadNewContext(ctx context.Context, q graph.Querier, req NewRequest) (*NewC
 		return nil, err
 	}
 	nc := &NewContext{RepoID: r.ID, Labels: r.Labels, Milestones: r.Milestones, Issues: r.Issues.Nodes}
+	if req.Resume != 0 {
+		if r.Issue == nil || r.Issue.Number != req.Resume || r.Issue.ID == "" {
+			return nil, render.NotFound("--resume: issue %s#%d not found", repo, req.Resume).WithFix("check the repository and issue number")
+		}
+		if r.Issue.State != "OPEN" {
+			return nil, render.Usage("--resume: %s#%d is not open", repo, req.Resume).WithFix("check the issue number")
+		}
+		nc.Issues = []*newIssueNode{r.Issue}
+	}
 	for i, is := range nc.Issues {
 		if is != nil && hidden[i] {
 			is.parentHidden = true
@@ -354,6 +375,12 @@ func hiddenParents(err error) (map[int]bool, error) {
 	var rest []api.GraphQLErrorItem
 	for _, item := range items {
 		p := item.Path
+		if len(p) >= 3 && p[0] == "repository" && p[1] == "issue" && graph.Withheld(item) {
+			if len(p) == 3 && p[2] == "parent" {
+				hidden[0] = true
+			}
+			continue
+		}
 		if len(p) >= 5 && p[0] == "repository" && p[1] == "issues" && p[2] == "nodes" && graph.Withheld(item) {
 			if i, ok := p[3].(float64); ok {
 				if len(p) == 5 && p[4] == "parent" {

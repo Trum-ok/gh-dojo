@@ -30,7 +30,7 @@
 // it, say), the issue's board items are re-read once (RecheckDelay later)
 // and an item found there is used.
 //
-// Retries are safe (principle 5): the body ends with a hidden marker
+// The body ends with a hidden marker
 // <!-- gh-dojo:new:<hash> --> of the normalized title
 // (workflow.NewDedupKey), and the read looks for it among the repo's
 // issue.NewDedupWindow newest open issues, keeping those the viewer wrote.
@@ -42,7 +42,8 @@
 // if it has no parent (a different one stays, with a warning). So filing
 // an open issue again with the same title within the window resumes it.
 // An issue that dropped out of the window (issue.NewDedupWindow newer open
-// issues in the repo, by anyone) or was closed is created again.
+// issues in the repo, by anyone) or was closed is created again unless
+// --resume is given: that checks just the named issue and never creates.
 //
 // Nothing is written twice within a run either: a lost createIssue answer
 // is followed by one re-read (RecheckDelay later), and a stale schema ID
@@ -81,6 +82,7 @@ var RecheckDelay = time.Second
 // Options are the arguments of gh dojo new, parsed and checked by the
 // command before any request.
 type Options struct {
+	Resume int // --resume issue number in the target repository
 	Title  string
 	Body   string
 	Type   string // "" when --type is not given
@@ -292,6 +294,10 @@ func (r *Issue) run(ctx context.Context) error {
 	in := input{nc: nc, labels: labels, milestone: milestone, assignees: assignees, initial: initial}
 	marker := workflow.NewMarker(r.opts.Title)
 	found := nc.Find(marker, s.ID)
+	if r.opts.Resume != 0 && found == nil {
+		return render.Usage("--resume: %s#%d must be your issue with the original title marker", repo, r.opts.Resume).
+			WithFix("check the issue number, authenticated user and original title")
+	}
 	req, state := r.request(in, found), r.foundState(found, false)
 	if err := workflow.CheckNew(req, state); err != nil {
 		return err
@@ -313,7 +319,9 @@ func (r *Issue) run(ctx context.Context) error {
 			// The answer was lost: look once whether the issue was created,
 			// and finish it if so.
 			if found = r.recheck(ctx, repo, statusField.Name, marker, s.ID); found == nil {
-				return err
+				e := *render.FromError(err)
+				e.What = graph.WithoutRetryAdvice(e.What)
+				return e.WithFix("check GitHub for your issue by title before retrying; if found, repeat with --resume N")
 			}
 			r.warnings = append(r.warnings, fmt.Sprintf("GitHub's answer to creating the issue was lost; found %s on a re-read", issue.Ref{Repo: repo, Number: found.Number}.String(def)))
 			plan = workflow.PlanNew(cfg, r.request(in, found), r.foundState(found, true))
@@ -409,7 +417,7 @@ func labelNamed(labels []issue.Label, name string) issue.Label {
 func (r *Issue) contextRequest(repo issue.Repo, statusField string, blockers []issue.Ref) issue.NewRequest {
 	logins, viewer := assigneeLogins(r.opts.Assignees)
 	return issue.NewRequest{Repo: repo, StatusField: statusField, Blockers: blockers, Parent: r.opts.Parent,
-		Logins: logins, Viewer: viewer}
+		Logins: logins, Viewer: viewer, Resume: r.opts.Resume}
 }
 
 // assigneeLogins splits the --assignee values into the logins to look up
@@ -907,6 +915,7 @@ func (r *Issue) partial(err error) error {
 	}
 	e := render.FromError(cause)
 	why, _, _ := strings.Cut(e.What, "\n")
+	why = graph.WithoutRetryAdvice(why)
 	if se != nil && se.parent {
 		// Re-running cannot help a parent GitHub refuses: full, too deep, a
 		// cycle, or out of the token's reach. GitHub's own words say which.
@@ -923,7 +932,7 @@ func (r *Issue) partial(err error) error {
 			// The token may lack access to the parent's repository.
 			again = "; re-running with the same token will not help"
 			fix = "if the token lacks access to the parent's repository: " + render.AuthFix +
-				", then re-run the same command; else " + fix
+				", then " + r.retryHint() + "; else " + fix
 		}
 		return render.Usage("%s %s, but %s%s\n%s", r.Name(), what, step, again, why).
 			WithFix(fix).WithCause(err)
@@ -933,14 +942,21 @@ func (r *Issue) partial(err error) error {
 		return render.Usage("%s %s, but %s\n%s", r.Name(), what, step, why).
 			WithFix("gh dojo show " + strings.TrimPrefix(r.Name(), "#")).WithCause(err)
 	}
-	fix := fmt.Sprintf("re-run the same gh dojo new command: it finds %s and finishes it", r.Name())
+	fix := r.retryHint()
 	switch {
 	case e.Wait != "": // a rate limit: its fix already says to wait, then re-run
 		fix = "wait " + e.Wait + ", then " + fix
 	case e.Fix != "" && e.Fix != render.InternalFix:
-		fix = e.Fix + "; then re-run the same gh dojo new command"
+		fix = e.Fix + "; then " + fix
 	}
 	return render.Partial("%s %s, but %s\n%s", r.Name(), what, step, why).WithFix(fix).WithCause(err)
+}
+
+func (r *Issue) retryHint() string {
+	if r.opts.Resume != 0 {
+		return "re-run the same gh dojo new command"
+	}
+	return fmt.Sprintf("re-run the same gh dojo new command with --resume %d", r.Number)
 }
 
 // loginsOf returns the logins of users, as GitHub spells them.

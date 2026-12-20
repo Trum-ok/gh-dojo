@@ -237,9 +237,9 @@ $ gh dojo new "Fix login redirect" --type bug --area cli
 #15 "Fix login redirect" created, labels bug, area:cli, no status → Backlog
 ```
 
-A repeat is safe: the body ends with a hidden marker of the title, and a run
-that finds it on one of the repository's 20 newest open issues written by
-you finishes that issue (labels, assignees, milestone, board, status,
+The body ends with a hidden marker of the title. By default, `new` checks
+the repository's 20 newest open issues across all authors. If one of yours
+has that marker, it finishes that issue (labels, assignees, milestone, board, status,
 blocked-by links, parent) instead of creating another:
 
 - assignees it has stay (`--assignee` only adds; one that would take it
@@ -247,8 +247,14 @@ blocked-by links, parent) instead of creating another:
 - a different milestone or parent it already has (or a parent the token
   cannot read) is kept, with a warning naming the command to change it.
 
-If a run fails after creating the issue, it exits with code 5: run the
-same command again.
+After a partial creation, repeat with `--resume N`, for example
+`gh dojo new "Fix login redirect" --type bug --resume 15`. Keep the original
+title and flags, including `--repo` if used. This checks only issue N in
+the target repository, regardless of age. It must be open, written by you
+and still carry the original title marker. A mismatch fails without creating
+anything. If the number is unknown, check GitHub for your issue by author
+and title before retrying. A plain repeat can create a duplicate once 20
+newer open issues push yours out of the window.
 
 `--dry-run` reads and checks everything a run does, so an unknown label, an
 assignee who cannot be assigned or a missing blocker fails the same way,

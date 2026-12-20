@@ -343,8 +343,15 @@ func unfinished(err *api.GraphQLError) bool {
 	return len(err.Errors) > 0
 }
 
+const retryAdvice = ", re-run the command to check"
+
+// WithoutRetryAdvice leaves room for a more specific recovery instruction.
+func WithoutRetryAdvice(message string) string {
+	return strings.TrimSuffix(message, retryAdvice)
+}
+
 func mayHaveApplied(reason string) *render.Error {
-	return render.Network("GitHub write failed (%s); it may have been applied, re-run the command to check", reason).
+	return render.Network("GitHub write failed (%s); it may have been applied"+retryAdvice, reason).
 		WithCause(ErrUnknownOutcome) // mapError keeps it next to the original error
 }
 

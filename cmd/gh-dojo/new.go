@@ -32,6 +32,7 @@ func newNewCmd() (*cobra.Command, error) {
 		repoName  string
 		blockedBy []string
 		parent    string
+		resume    string
 		assign    []string
 	)
 	cmd := &cobra.Command{
@@ -50,6 +51,13 @@ func newNewCmd() (*cobra.Command, error) {
 				return render.Usage("the title is empty").WithFix(cmd.CommandPath() + " --help")
 			}
 			f := cmd.Flags()
+			if f.Changed("resume") {
+				n, err := strconv.ParseInt(resume, 10, 32)
+				if err != nil || n <= 0 {
+					return render.Usage("--resume needs a positive issue number").WithFix(cmd.CommandPath() + " --help")
+				}
+				o.Resume = int(n)
+			}
 			switch {
 			case f.Changed("body") && f.Changed(bodyFileFlag):
 				return render.Usage("give the body either with --body or with --%s, not both", bodyFileFlag).
@@ -147,6 +155,7 @@ func newNewCmd() (*cobra.Command, error) {
 	f.StringVar(&parent, parentFlag, "", "make it a sub-issue of the parent `issue`: 12, \"#12\", owner/repo#12 or its URL")
 	f.StringArrayVar(&assign, assigneeFlag, nil, "assign a `login`, @me for yourself; repeatable, or comma-separated")
 	f.StringVar(&repoName, "repo", "", "create the issue in `owner/repo`, one of board.repos (default: the first)")
+	f.StringVar(&resume, "resume", "", "finish issue `N` in the target repo without creating a new issue")
 	f.BoolVar(&o.DryRun, dryRunFlag, false, "check everything and print the plan without creating or changing anything")
 	// --by, as wait and block name the blocking issue, is --blocked-by
 	// here: agents carry the name over (#61). Not in the help: one name
@@ -319,11 +328,13 @@ is another repository of board.repos, whose labels, milestones and
 assignees count; a bare number in --blocked-by and --parent stays in the
 default one. A title starting with - goes after --, every flag before it.
 
-A repeat is safe: the body ends with a hidden marker of the title, and a
-run that finds it on one of the repo's ` + strconv.Itoa(issue.NewDedupWindow) + ` newest open issues, written by
-you (the same title, ignoring case and spacing), finishes that issue
-instead of creating another; a milestone, parent or assignees it has stay.
-A run that fails after creating the issue exits with code 5: run it again.
+After a partial creation, repeat with --resume N and the original title
+and flags. This requires your open issue in the target repo with the
+hidden title marker (case and spacing ignored). It never creates an issue.
+If N is unknown, check GitHub for your issue by title before retrying.
+Without --resume, new looks only at the repo's ` + strconv.Itoa(issue.NewDedupWindow) + ` newest open issues
+across all authors. It finishes your matching issue, keeping any existing
+milestone, parent and assignees. Outside that window it can create a duplicate.
 --dry-run prints the plan, the issue it would create or what finishing the
 earlier one would do, after the same checks.`)
 	cfg, err := loadConfig()

@@ -242,9 +242,10 @@ Every command is checked against these rules.
    The agent need not re-read the issue to check.
 4. **An error names the next step.** What is wrong, the allowed values and
    the command to run. No stack traces, no raw GraphQL responses.
-5. **Repeats are safe.** Agents repeat commands after errors: a repeat never
-   creates a second issue or comment, and a partially applied command says
-   what is already done and finishes the rest.
+5. **Repeats are safe.** Agents repeat commands after errors. A partially
+   applied command says what is already done and how to finish the rest.
+   For `new`, give `--resume N` whenever the issue number is known. Automatic
+   recovery covers only the repository's 20 newest open issues.
 6. **Fewest requests.** See below.
 7. **Nothing hidden silently.** A cut list says how much it cut, a filter
    counts what it hid.
