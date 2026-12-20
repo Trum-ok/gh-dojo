@@ -208,8 +208,9 @@ go run ./bench report "$OUT"/agents-*/results.jsonl
 ```
 
 Set `REPO` to the sandbox's owner/name, `PROJECT` to its project number and `OUT` to the fresh directory.
-The model aliases may resolve differently today. Archive sanitized status and visible comment counts at
-grading time for future audits. Keep raw transcripts private.
+The model aliases may resolve differently today. Results now include `retry.status` and
+`retry.visible_starts` for the retry issue at the final check and after each workday step. Preserve those
+fields when sharing sanitized results. Keep raw transcripts private.
 
 Two separate follow-ups need their own budgets. First, repeat with at least 30 independent sessions per
 condition and model, randomize condition order and report uncertainty across sessions. Second, add a Codex

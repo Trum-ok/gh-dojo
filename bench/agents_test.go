@@ -98,3 +98,28 @@ func TestRetryStart(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryEvidence(t *testing.T) {
+	vars := map[string]string{"N": "1", "E": "2"}
+	snap := map[int]state{
+		1: {Status: "Backlog", Comments: []string{started}},
+		2: {Status: "In progress", Comments: []string{started, interruptedStart(condDojo), "Other"}},
+	}
+	for _, task := range tasks() {
+		got := task.retry(vars, snap)
+		switch task.name {
+		case "retry-start":
+			if got == nil || *got != (retryEvidence{"Backlog", 1}) {
+				t.Errorf("retry-start: %+v", got)
+			}
+		case "workday":
+			if got == nil || *got != (retryEvidence{"In progress", 2}) {
+				t.Errorf("workday: %+v", got)
+			}
+		default:
+			if got != nil {
+				t.Errorf("unexpected evidence for %s", task.name)
+			}
+		}
+	}
+}

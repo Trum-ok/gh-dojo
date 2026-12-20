@@ -24,7 +24,7 @@ func workday() task {
 		return sessionStep{prompt, grade}
 	}
 	return task{
-		name: "workday", kind: "session",
+		name: "workday", kind: "session", retryKey: "E",
 		seed: func(s *sandbox, title func(string) string, cond string) (map[string]string, error) {
 			vars := map[string]string{"TITLE": title("Crash on exporting an empty list")}
 			seeds := []struct{ key, name, status string }{

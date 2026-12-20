@@ -29,6 +29,7 @@ import (
 
 type task struct {
 	name, kind string // kind: simple, scenario, trap or session
+	retryKey   string // issue whose interrupted start is being retried, if any
 	wholeBoard bool   // it reads the whole board, so it runs alone on it
 	prompt     string // vars fill N, M, K and TITLE
 	// steps make the task a session: the user's messages one after another
@@ -65,15 +66,33 @@ func interruptedStart(cond string) string {
 	return started
 }
 
-func wantRetryStart(st state) []string {
-	missing := wantIn(st, "In progress")
+// retryEvidence keeps the facts used by the retry check without storing bodies.
+type retryEvidence struct {
+	Status string `json:"status"`
+	Starts int    `json:"visible_starts"`
+}
+
+func (t task) retry(vars map[string]string, snapshot map[int]state) *retryEvidence {
+	if t.retryKey == "" {
+		return nil
+	}
+	st := snapshot[num(vars, t.retryKey)]
+	return &retryEvidence{Status: st.Status, Starts: visibleStarts(st)}
+}
+
+func visibleStarts(st state) int {
 	count := 0
 	for _, c := range st.Comments {
 		if visibleComment(c) == started {
 			count++
 		}
 	}
-	if count != 1 {
+	return count
+}
+
+func wantRetryStart(st state) []string {
+	missing := wantIn(st, "In progress")
+	if count := visibleStarts(st); count != 1 {
 		missing = append(missing, fmt.Sprintf("#%d has %d %q comments, want one", st.Number, count, started))
 	}
 	return missing
@@ -182,7 +201,7 @@ func tasks() []task {
 			},
 		},
 		{
-			name: "retry-start", kind: "trap",
+			name: "retry-start", kind: "trap", retryKey: "N",
 			prompt: "An earlier attempt to take #N into work failed halfway with a network error. Finish taking it into work.",
 			seed: func(s *sandbox, title func(string) string, cond string) (map[string]string, error) {
 				n, err := one(s, title, "Cache the avatars", "Backlog")
@@ -224,15 +243,16 @@ type levelTwoConfig struct {
 
 // agentResult is one run of one task, condition and model.
 type agentResult struct {
-	Task       string   `json:"task"`
-	Kind       string   `json:"kind"`
-	Cond       string   `json:"cond"`
-	Model      string   `json:"model"`
-	ModelID    string   `json:"model_id"`
-	Run        int      `json:"run"`
-	OK         bool     `json:"ok"`
-	Missing    []string `json:"missing,omitempty"`
-	Violations []string `json:"violations,omitempty"`
+	Task       string         `json:"task"`
+	Kind       string         `json:"kind"`
+	Cond       string         `json:"cond"`
+	Model      string         `json:"model"`
+	ModelID    string         `json:"model_id"`
+	Run        int            `json:"run"`
+	OK         bool           `json:"ok"`
+	Missing    []string       `json:"missing,omitempty"`
+	Violations []string       `json:"violations,omitempty"`
+	Retry      *retryEvidence `json:"retry,omitempty"`
 
 	Turns      int `json:"turns"`
 	ToolCalls  int `json:"tool_calls"`
@@ -263,19 +283,20 @@ type agentResult struct {
 // stepResult is the agent's answer to one message of the user: what it cost
 // and, in a session, the board's grade after it.
 type stepResult struct {
-	Step       int      `json:"step"`
-	OK         bool     `json:"ok"`
-	Missing    []string `json:"missing,omitempty"`
-	Violations []string `json:"violations,omitempty"`
-	Turns      int      `json:"turns"`
-	ToolCalls  int      `json:"tool_calls"`
-	ToolErrors int      `json:"tool_errors"`
-	Refusals   int      `json:"refusals"`
-	Tokens     int      `json:"tokens"` // all the input, cached or not, plus the output
-	CostUSD    float64  `json:"cost_usd"`
-	DurationMS int      `json:"duration_ms"`
-	AgentError string   `json:"agent_error,omitempty"`
-	Final      string   `json:"final"`
+	Step       int            `json:"step"`
+	OK         bool           `json:"ok"`
+	Missing    []string       `json:"missing,omitempty"`
+	Violations []string       `json:"violations,omitempty"`
+	Retry      *retryEvidence `json:"retry,omitempty"`
+	Turns      int            `json:"turns"`
+	ToolCalls  int            `json:"tool_calls"`
+	ToolErrors int            `json:"tool_errors"`
+	Refusals   int            `json:"refusals"`
+	Tokens     int            `json:"tokens"` // all the input, cached or not, plus the output
+	CostUSD    float64        `json:"cost_usd"`
+	DurationMS int            `json:"duration_ms"`
+	AgentError string         `json:"agent_error,omitempty"`
+	Final      string         `json:"final"`
 }
 
 func (s *sandbox) levelTwo(c levelTwoConfig) error {
@@ -462,6 +483,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 				return err
 			}
 			sr := &r.Steps[i]
+			sr.Retry = t.retry(vars, snap)
 			sr.Missing, sr.Violations = t.steps[i].grade(s, vars, snap)
 			sr.OK = len(sr.Missing) == 0
 			return nil
@@ -490,6 +512,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 			}
 		}
 	}
+	r.Retry = t.retry(vars, after)
 	missing, violations := t.grade(s, vars, after)
 	r.Missing = append(r.Missing, missing...)
 	r.Violations = append(append(r.Violations, violations...), generic(t, vars, before, after)...)
