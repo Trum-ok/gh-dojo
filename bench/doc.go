@@ -3,7 +3,7 @@
 // its kanban board 6 (see e2e/doc.go). The harness seeds the board through
 // the API before each run, reads it back the same way to grade it, and
 // deletes the issues it created (titles "bench-…"; deleting needs admin
-// rights). It refuses to start while the e2e tests' issues are there.
+// rights). Interrupted runs leave issues for manual review. It refuses to start while the e2e tests' issues are there.
 //
 // Two conditions, both the way a team would set them up:
 //

@@ -13,8 +13,7 @@ import (
 	"time"
 )
 
-// titlePrefix starts the title of every issue the benchmark creates; sweep
-// deletes the issues with it.
+// titlePrefix starts the title of every issue the benchmark creates.
 const titlePrefix = "bench-"
 
 func main() {
@@ -29,8 +28,7 @@ func usage() error {
   go run ./bench ops     [flags]   level 1: board operations by plain gh and by gh dojo, no model
   go run ./bench agents  [flags]   level 2: agents with claude -p, conditions gh and dojo
   go run ./bench report  FILE...   tables from the results of agents (results.jsonl)
-  go run ./bench chart   FILE...   the README's SVGs of the workday session, from the results of agents
-  go run ./bench sweep   [flags]   delete the issues the benchmark left in the sandbox`)
+  go run ./bench chart   FILE...   the README's SVGs of the workday session, from the results of agents`)
 }
 
 func run(args []string) error {
@@ -61,8 +59,11 @@ func run(args []string) error {
 		return report(fs.Args())
 	case "chart":
 		return chart(*img, fs.Args())
+	case "ops", "agents":
+	default:
+		return usage()
 	}
-	// Two benchmarks on one board delete each other's issues.
+	// Two benchmarks on one board can change each other's scores.
 	unlock, err := lockBoard(*out, *repo, *project)
 	if err != nil {
 		return err
@@ -73,8 +74,6 @@ func run(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "sweep":
-		return s.sweep(titlePrefix)
 	case "ops":
 		return s.levelOne(*out, *repeat)
 	case "agents":
@@ -125,9 +124,6 @@ func (s *sandbox) levelOne(outDir string, repeat int) error {
 	if err := s.busy(); err != nil {
 		return err
 	}
-	if err := s.sweep(titlePrefix); err != nil {
-		return err
-	}
 	recipes, err := s.recipes()
 	if err != nil {
 		return err
@@ -150,7 +146,6 @@ func (s *sandbox) levelOne(outDir string, repeat int) error {
 	var results []opResult
 	ms := map[string][]float64{} // op/cond → wall times of all passes
 	for pass := 0; pass < max(repeat, 1); pass++ {
-		tag := titlePrefix + stamp() + ": "
 		conds := slices.Clone(allConditions)
 		if pass%2 == 1 {
 			slices.Reverse(conds)
@@ -158,14 +153,18 @@ func (s *sandbox) levelOne(outDir string, repeat int) error {
 		for _, o := range s.ops() {
 			got := map[string]opResult{}
 			for _, c := range conds {
-				r := s.runOp(ws[c], o, recipes, tag)
+				job, err := s.job()
+				if err != nil {
+					return err
+				}
+				r := job.runOp(ws[c], o, recipes)
 				got[c] = r
 				if r.Err != "" {
 					fmt.Fprintf(os.Stderr, "%s, %s: %s\n", o.name, c, r.Err)
 				} else {
 					ms[o.name+"/"+c] = append(ms[o.name+"/"+c], float64(r.MS)/1000)
 				}
-				if err := s.sweep(titlePrefix); err != nil {
+				if err := job.cleanup(); err != nil {
 					return err
 				}
 			}
@@ -249,8 +248,7 @@ func (s *sandbox) levelOne(outDir string, repeat int) error {
 var errNoLock = errors.New("the benchmark runs only on Unix: it locks the board with flock")
 
 // lockBoard takes a lock on the board for this process, refusing when another
-// benchmark run holds it. Every run sweeps all "bench-" issues of the shared
-// board, so the lock is shared by all worktrees of the repository: it lies in
+// benchmark run holds it. The lock is shared by all worktrees of the repository: it lies in
 // git's common directory. Outside a git repository it is in the results'
 // directory (the temporary one differs between sandboxes).
 func lockBoard(outDir, repo string, project int) (func(), error) {

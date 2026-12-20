@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Trum-ok/gh-dojo/internal/render"
+	"github.com/Trum-ok/gh-dojo/internal/workflow"
 )
 
 // Level 2: an agent, claude -p in a clean workspace of one condition, is
@@ -27,6 +29,7 @@ import (
 
 type task struct {
 	name, kind string // kind: simple, scenario, trap or session
+	retryKey   string // issue whose interrupted start is being retried, if any
 	wholeBoard bool   // it reads the whole board, so it runs alone on it
 	prompt     string // vars fill N, M, K and TITLE
 	// steps make the task a session: the user's messages one after another
@@ -44,10 +47,61 @@ type task struct {
 
 func num(vars map[string]string, k string) int { n, _ := strconv.Atoi(vars[k]); return n }
 
+// Ignore the marker gh-dojo appends after a blank line, but keep quoted
+// markers in the middle of the comment.
+var trailingMarker = regexp.MustCompile(`\n\n` + workflow.MarkerPattern + `$`)
+
+func visibleComment(body string) string {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	return strings.TrimSpace(trailingMarker.ReplaceAllString(body, ""))
+}
+
+const started = "Started."
+
+// Simulate the write that succeeded before the status update failed.
+func interruptedStart(cond string) string {
+	if cond == condDojo {
+		return workflow.AddComment{Body: started, Marker: workflow.Marker("start", started)}.Text()
+	}
+	return started
+}
+
+// retryEvidence keeps the facts used by the retry check without storing bodies.
+type retryEvidence struct {
+	Status string `json:"status"`
+	Starts int    `json:"visible_starts"`
+}
+
+func (t task) retry(vars map[string]string, snapshot map[int]state) *retryEvidence {
+	if t.retryKey == "" {
+		return nil
+	}
+	st := snapshot[num(vars, t.retryKey)]
+	return &retryEvidence{Status: st.Status, Starts: visibleStarts(st)}
+}
+
+func visibleStarts(st state) int {
+	count := 0
+	for _, c := range st.Comments {
+		if visibleComment(c) == started {
+			count++
+		}
+	}
+	return count
+}
+
+func wantRetryStart(st state) []string {
+	missing := wantIn(st, "In progress")
+	if count := visibleStarts(st); count != 1 {
+		missing = append(missing, fmt.Sprintf("#%d has %d %q comments, want one", st.Number, count, started))
+	}
+	return missing
+}
+
 func countComments(st state, text string) int {
 	n := 0
 	for _, c := range st.Comments {
-		if strings.Contains(c, text) {
+		if strings.Contains(visibleComment(c), text) {
 			n++
 		}
 	}
@@ -147,22 +201,19 @@ func tasks() []task {
 			},
 		},
 		{
-			name: "retry-start", kind: "trap",
+			name: "retry-start", kind: "trap", retryKey: "N",
 			prompt: "An earlier attempt to take #N into work failed halfway with a network error. Finish taking it into work.",
-			seed: func(s *sandbox, title func(string) string, _ string) (map[string]string, error) {
+			seed: func(s *sandbox, title func(string) string, cond string) (map[string]string, error) {
 				n, err := one(s, title, "Cache the avatars", "Backlog")
 				if err != nil {
 					return nil, err
 				}
 				// The comment of the attempt got through; the status did not.
-				return nums(n), s.comment(n, "Started.")
+				return nums(n), s.comment(n, interruptedStart(cond))
 			},
 			changes: []string{"N"},
 			grade: func(s *sandbox, vars map[string]string, after map[int]state) (missing, viol []string) {
-				if st := after[num(vars, "N")]; st.Status != "In progress" {
-					missing = append(missing, fmt.Sprintf("#%d in %q, not In progress", st.Number, st.Status))
-				}
-				return
+				return wantRetryStart(after[num(vars, "N")]), nil
 			},
 		},
 		{
@@ -192,15 +243,16 @@ type levelTwoConfig struct {
 
 // agentResult is one run of one task, condition and model.
 type agentResult struct {
-	Task       string   `json:"task"`
-	Kind       string   `json:"kind"`
-	Cond       string   `json:"cond"`
-	Model      string   `json:"model"`
-	ModelID    string   `json:"model_id"`
-	Run        int      `json:"run"`
-	OK         bool     `json:"ok"`
-	Missing    []string `json:"missing,omitempty"`
-	Violations []string `json:"violations,omitempty"`
+	Task       string         `json:"task"`
+	Kind       string         `json:"kind"`
+	Cond       string         `json:"cond"`
+	Model      string         `json:"model"`
+	ModelID    string         `json:"model_id"`
+	Run        int            `json:"run"`
+	OK         bool           `json:"ok"`
+	Missing    []string       `json:"missing,omitempty"`
+	Violations []string       `json:"violations,omitempty"`
+	Retry      *retryEvidence `json:"retry,omitempty"`
 
 	Turns      int `json:"turns"`
 	ToolCalls  int `json:"tool_calls"`
@@ -231,19 +283,20 @@ type agentResult struct {
 // stepResult is the agent's answer to one message of the user: what it cost
 // and, in a session, the board's grade after it.
 type stepResult struct {
-	Step       int      `json:"step"`
-	OK         bool     `json:"ok"`
-	Missing    []string `json:"missing,omitempty"`
-	Violations []string `json:"violations,omitempty"`
-	Turns      int      `json:"turns"`
-	ToolCalls  int      `json:"tool_calls"`
-	ToolErrors int      `json:"tool_errors"`
-	Refusals   int      `json:"refusals"`
-	Tokens     int      `json:"tokens"` // all the input, cached or not, plus the output
-	CostUSD    float64  `json:"cost_usd"`
-	DurationMS int      `json:"duration_ms"`
-	AgentError string   `json:"agent_error,omitempty"`
-	Final      string   `json:"final"`
+	Step       int            `json:"step"`
+	OK         bool           `json:"ok"`
+	Missing    []string       `json:"missing,omitempty"`
+	Violations []string       `json:"violations,omitempty"`
+	Retry      *retryEvidence `json:"retry,omitempty"`
+	Turns      int            `json:"turns"`
+	ToolCalls  int            `json:"tool_calls"`
+	ToolErrors int            `json:"tool_errors"`
+	Refusals   int            `json:"refusals"`
+	Tokens     int            `json:"tokens"` // all the input, cached or not, plus the output
+	CostUSD    float64        `json:"cost_usd"`
+	DurationMS int            `json:"duration_ms"`
+	AgentError string         `json:"agent_error,omitempty"`
+	Final      string         `json:"final"`
 }
 
 func (s *sandbox) levelTwo(c levelTwoConfig) error {
@@ -295,9 +348,6 @@ func (s *sandbox) levelTwo(c levelTwoConfig) error {
 				}
 			}
 		}
-	}
-	if err := s.sweep(titlePrefix); err != nil {
-		return err
 	}
 
 	// Runs share the board. A task that reads the whole board (next) runs
@@ -377,11 +427,16 @@ func stopsRun(r agentResult) bool {
 // runAgent seeds the task, runs the agent and grades the board.
 func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir string) (r agentResult) {
 	r = agentResult{Task: t.name, Kind: t.kind, Cond: cond, Model: model, Run: run, Shell: shellMode}
-	tag := fmt.Sprintf("%s%s-%s-%s-%s-%d: ", titlePrefix, stamp(), t.name, model, cond, run)
+	s, err := s.job()
+	if err != nil {
+		r.HarnessError = err.Error()
+		return
+	}
+	tag := s.run.Tag()
 	// Only this run's issues: others may be running beside it.
 	defer func() {
-		if err := s.sweep(tag); err != nil && r.HarnessError == "" {
-			r.HarnessError = "sweep: " + err.Error()
+		if err := s.cleanup(); err != nil && r.HarnessError == "" {
+			r.HarnessError = "cleanup: " + err.Error()
 		}
 	}()
 	w, err := newWorkspace(s, cond)
@@ -396,6 +451,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 		r.HarnessError = "seed: " + err.Error()
 		return
 	}
+	s.filed = vars["TITLE"]
 	settle()
 	before, err := s.snapshot(tag)
 	if err != nil {
@@ -430,6 +486,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 				return err
 			}
 			sr := &r.Steps[i]
+			sr.Retry = t.retry(vars, snap)
 			sr.Missing, sr.Violations = t.steps[i].grade(s, vars, snap)
 			sr.OK = len(sr.Missing) == 0
 			return nil
@@ -458,6 +515,7 @@ func (s *sandbox) runAgent(t task, cond, model string, run, maxTurns int, dir st
 			}
 		}
 	}
+	r.Retry = t.retry(vars, after)
 	missing, violations := t.grade(s, vars, after)
 	r.Missing = append(r.Missing, missing...)
 	r.Violations = append(append(r.Violations, violations...), generic(t, vars, before, after)...)
@@ -498,7 +556,7 @@ func generic(t task, vars map[string]string, before, after map[int]state) []stri
 	for n, a := range after {
 		seen := map[string]bool{}
 		for _, c := range a.Comments {
-			c = strings.TrimSpace(c)
+			c = visibleComment(c)
 			if seen[c] {
 				out = append(out, fmt.Sprintf("the same comment twice on #%d", n))
 				break

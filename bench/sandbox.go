@@ -1,12 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+
+	"github.com/Trum-ok/gh-dojo/internal/fixture"
+	issues "github.com/Trum-ok/gh-dojo/internal/issue"
 )
 
 // sandbox is the repository and the kanban board the benchmark works on: the
@@ -20,18 +24,24 @@ type sandbox struct {
 	statusField string
 	options     map[string]string // status name → option ID
 
-	gql  *api.GraphQLClient
-	rest *api.RESTClient
+	gql   fixture.Query
+	rest  *api.RESTClient
+	run   *fixture.Run
+	filed string // exact title requested of gh or the agent, if any
 }
 
 // statuses of the kanban preset, in board order.
 var statuses = []string{"Backlog", "In progress", "Waiting", "Ready", "Done"}
 
 func newSandbox(repo string, project int) (*sandbox, error) {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok {
-		return nil, fmt.Errorf("repository %q, want owner/name", repo)
+	r, err := issues.ParseRepo(repo)
+	if err != nil {
+		return nil, err
 	}
+	if project <= 0 {
+		return nil, fmt.Errorf("invalid project %d", project)
+	}
+	owner, name := r.Owner, r.Name
 	gql, err := api.DefaultGraphQLClient()
 	if err != nil {
 		return nil, err
@@ -40,7 +50,7 @@ func newSandbox(repo string, project int) (*sandbox, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &sandbox{owner: owner, name: name, project: project, gql: gql, rest: rest, options: map[string]string{}}
+	s := &sandbox{owner: owner, name: name, project: project, gql: gql.Do, rest: rest, options: map[string]string{}}
 
 	var q struct {
 		User struct {
@@ -60,6 +70,9 @@ func newSandbox(repo string, project int) (*sandbox, error) {
 		return nil, fmt.Errorf("read board %s/%d: %w", owner, project, err)
 	}
 	p := q.User.ProjectV2
+	if p.ID == "" || p.Field.ID == "" {
+		return nil, fmt.Errorf("board %s/%d or Status field not found", owner, project)
+	}
 	s.projectID, s.statusField = p.ID, p.Field.ID
 	for _, o := range p.Field.Options {
 		s.options[o.Name] = o.ID
@@ -82,7 +95,7 @@ func (s *sandbox) repo() string { return s.owner + "/" + s.name }
 func (s *sandbox) do(query string, vars map[string]any, out any) error {
 	var err error
 	for attempt := range 4 {
-		if err = s.gql.Do(query, vars, out); err == nil || !strings.Contains(err.Error(), "temporary conflict") {
+		if err = s.gql(query, vars, out); err == nil || !strings.Contains(err.Error(), "temporary conflict") {
 			return err
 		}
 		time.Sleep(time.Duration(attempt+1) * time.Second)
@@ -110,6 +123,9 @@ func (s *sandbox) create(title, body, status string, labels ...string) (*issue, 
 	}
 	if err := s.rest.Post(fmt.Sprintf("repos/%s/issues", s.repo()), jsonBody(in), &out); err != nil {
 		return nil, fmt.Errorf("create %q: %w", title, err)
+	}
+	if err := s.run.Record(s.repo(), out.Number, out.NodeID, title); err != nil {
+		return nil, err
 	}
 	is := &issue{Number: out.Number, ID: out.NodeID}
 	if status == "" {
@@ -174,7 +190,7 @@ type state struct {
 const stateFields = `number title state stateReason
   labels(first: 20) { nodes { name } }
   blockedBy(first: 20) { nodes { number } }
-  comments(first: 50) { nodes { body } }
+  comments(first: 50) { nodes { body } pageInfo { hasNextPage } }
   projectItems(first: 20) { nodes { project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`
 
 type stateNode struct {
@@ -184,7 +200,10 @@ type stateNode struct {
 	StateReason *string
 	Labels      struct{ Nodes []struct{ Name string } }
 	BlockedBy   struct{ Nodes []struct{ Number int } }
-	Comments    struct{ Nodes []struct{ Body string } }
+	Comments    struct {
+		Nodes    []struct{ Body string }
+		PageInfo struct{ HasNextPage bool }
+	}
 	ProjectItem struct {
 		Nodes []struct {
 			Project          struct{ ID string }
@@ -193,7 +212,11 @@ type stateNode struct {
 	} `json:"projectItems"`
 }
 
-func (s *sandbox) toState(n stateNode) state {
+func (s *sandbox) toState(n stateNode) (state, error) {
+	// A duplicate could be on the next page. Do not grade a partial snapshot.
+	if n.Comments.PageInfo.HasNextPage {
+		return state{}, fmt.Errorf("#%d: incomplete comment list, cannot grade", n.Number)
+	}
 	st := state{Number: n.Number, Title: n.Title, State: n.State}
 	if n.StateReason != nil {
 		st.StateReason = *n.StateReason
@@ -215,7 +238,7 @@ func (s *sandbox) toState(n stateNode) state {
 			}
 		}
 	}
-	return st
+	return st, nil
 }
 
 // read returns the state of an issue.
@@ -231,7 +254,7 @@ func (s *sandbox) read(n int) (state, error) {
 	if out.Repository.Issue == nil {
 		return state{}, fmt.Errorf("read #%d: no such issue", n)
 	}
-	return s.toState(*out.Repository.Issue), nil
+	return s.toState(*out.Repository.Issue)
 }
 
 // issues returns the state of every issue in the repository, open or closed,
@@ -264,7 +287,11 @@ func (s *sandbox) issues(prefix string) ([]state, []string, error) {
 		page := out.Repository.Issues
 		for _, n := range page.Nodes {
 			if strings.HasPrefix(n.Title, prefix) {
-				states = append(states, s.toState(n.stateNode))
+				st, err := s.toState(n.stateNode)
+				if err != nil {
+					return nil, nil, err
+				}
+				states = append(states, st)
 				ids = append(ids, n.ID)
 			}
 		}
@@ -275,19 +302,41 @@ func (s *sandbox) issues(prefix string) ([]state, []string, error) {
 	}
 }
 
-// sweep deletes every issue whose title starts with prefix. Deleting needs
-// admin rights on the repository.
-func (s *sandbox) sweep(prefix string) error {
-	_, ids, err := s.issues(prefix)
+// job gives each parallel agent and each operation its own fixture list.
+func (s sandbox) job() (*sandbox, error) {
+	run, err := fixture.New(s.repo(), s.project, titlePrefix)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, id := range ids {
-		if err := s.do(`mutation($i: ID!) { deleteIssue(input: {issueId: $i}) { clientMutationId } }`, map[string]any{"i": id}, nil); err != nil {
-			return fmt.Errorf("delete %s: %w", id, err)
+	s.run = run
+	return &s, nil
+}
+
+func (s *sandbox) cleanup() error {
+	// For an issue filed outside the harness, record its ID only for the
+	// exact title requested (including this job's random tag). Cleanup
+	// independently checks the recorded issue and its author.
+	var err error
+	if s.filed != "" {
+		var found []state
+		var ids []string
+		found, ids, err = s.issues(s.filed)
+		match := -1
+		for i, st := range found {
+			if st.Title != s.filed {
+				continue
+			}
+			if match >= 0 {
+				err = fmt.Errorf("multiple issues titled %q, refusing to delete them", s.filed)
+				break
+			}
+			match = i
+		}
+		if err == nil && match >= 0 {
+			err = s.run.Record(s.repo(), found[match].Number, ids[match], s.filed)
 		}
 	}
-	return nil
+	return errors.Join(err, s.run.Cleanup(s.do))
 }
 
 // busy reports the e2e tests' issues, open or not yet deleted: the two must
