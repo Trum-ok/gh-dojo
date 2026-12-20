@@ -154,12 +154,12 @@ func TestPartial(t *testing.T) {
 		{
 			"step", false, &stepError{step: "setting status Backlog failed", err: render.Network("GitHub did not answer")},
 			render.ExitPartial, "#15 created, but setting status Backlog failed\nGitHub did not answer",
-			"re-run the same gh dojo new command: it finds #15 and finishes it",
+			"re-run the same gh dojo new command with --resume 15",
 		},
 		{
 			"resumed with its own fix", true, render.Network("no scope").WithFix("gh auth refresh -s project"),
 			render.ExitPartial, "#15 found (created earlier), but finishing it failed\nno scope",
-			"gh auth refresh -s project; then re-run the same gh dojo new command",
+			"gh auth refresh -s project; then re-run the same gh dojo new command with --resume 15",
 		},
 		{
 			"parent refused", false, &stepError{step: "making it a sub-issue of #40 failed", err: gqlErr(effects.AliasParent, "UNPROCESSABLE", "Parent has the maximum number of sub-issues"), parent: true},
@@ -185,6 +185,12 @@ func TestPartial(t *testing.T) {
 	e := render.FromError(r.partial(&stepError{step: "making it a sub-issue of acme/web#4 failed", err: gqlErr(effects.AliasParent, "FORBIDDEN", "no access"), parent: true}))
 	if !strings.Contains(e.What, "re-running with the same token will not help") || !strings.HasPrefix(e.Fix, "if the token lacks access") {
 		t.Errorf("forbidden parent = %q, fix %q", e.What, e.Fix)
+	}
+
+	// An explicit retry already includes --resume.
+	r.Resumed, r.opts.Resume = true, 15
+	if fix := render.FromError(r.partial(render.Network("offline"))).Fix; fix != "re-run the same gh dojo new command" {
+		t.Errorf("explicit retry fix = %q", fix)
 	}
 }
 
