@@ -477,7 +477,7 @@ func TestDoctorAgent(t *testing.T) {
 
 	withRepo(t, dojoConfig+"[agent]\ntargets = [\"claude\", \"agents-md\"]\n", map[string]string{"AGENTS.md": "# Agents\n"})
 	got := check()
-	if len(got) != 1 || got[0].Result != doctor.ResultWarn || got[0].Fix == nil || *got[0].Fix != "gh dojo agent install" ||
+	if len(got) != 1 || got[0].Result != doctor.ResultWarn || got[0].Fix == nil || *got[0].Fix != "gh dojo agent install --agent claude,agents-md" ||
 		got[0].Detail != "not up to date with .github/dojo.toml or this gh-dojo version: "+
 			".claude/skills/gh-dojo/SKILL.md (missing), AGENTS.md (out of date)" {
 		t.Errorf("stale: %+v", got)
@@ -487,12 +487,32 @@ func TestDoctorAgent(t *testing.T) {
 		t.Errorf("up to date: %+v", got)
 	}
 
-	// Without [agent], only the marked file counts: AGENTS.md here.
+	// Without [agent], follow the suggested fix with a handwritten Claude
+	// skill present. A bare install would try to overwrite it and fail.
 	dir := withRepo(t, dojoConfig, map[string]string{skillPath: "# Mine\n"})
-	runOut("agent", "install", "--agent", "agents-md")
-	writeRepoFile(t, dir, "AGENTS.md", strings.Replace(readRepoFile(t, dir, "AGENTS.md"), "Verbs", "Words", 1))
-	if got := check(); len(got) != 1 || got[0].Result != doctor.ResultWarn || !strings.HasSuffix(got[0].Detail, ": AGENTS.md (out of date)") {
-		t.Errorf("marked AGENTS.md: %+v", got)
+	runOut("agent", "install", "--agent", "agents-md,copilot")
+	for _, targets := range []string{"agents-md", "agents-md,copilot"} {
+		for _, name := range strings.Split(targets, ",") {
+			path := config.AgentFile(name)
+			writeRepoFile(t, dir, path, strings.Replace(readRepoFile(t, dir, path), "Verbs", "Words", 1))
+		}
+		got := check()
+		if len(got) != 1 || got[0].Result != doctor.ResultWarn || got[0].Fix == nil ||
+			*got[0].Fix != "gh dojo agent install --agent "+targets {
+			t.Fatalf("stale %s: %+v", targets, got)
+		}
+		if targets == "agents-md" && !strings.HasSuffix(got[0].Detail, ": AGENTS.md (out of date)") {
+			t.Errorf("marked AGENTS.md: %+v", got)
+		}
+		if code, out := runOut(strings.Fields(*got[0].Fix)[2:]...); code != render.ExitOK {
+			t.Fatalf("%s: exit %d\n%s", *got[0].Fix, code, out)
+		}
+		if got := check(); len(got) != 1 || got[0].Result != doctor.ResultOK {
+			t.Errorf("after fixing %s: %+v", targets, got)
+		}
+		if readRepoFile(t, dir, skillPath) != "# Mine\n" {
+			t.Error("fix changed the handwritten skill")
+		}
 	}
 
 	withRepo(t, dojoConfig+"[agent]\ntargets = [\"claude\"]\n", map[string]string{skillPath: "# Mine\n"})
