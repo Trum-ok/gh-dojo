@@ -115,7 +115,7 @@ e2e:
 golden:
 	UPDATE_GOLDEN=1 go test ./...
 
-# Regenerate the agent skill from .github/dojo.toml with this branch's
+# Regenerate both agents' instructions from .github/dojo.toml with this branch's
 # build, after changing the config, its notes or a command; CI runs
 # agent install --check. The marker names the last release tag (dev without
 # one), not VERSION: this runs before the commit, so a describe would stamp a

@@ -202,9 +202,10 @@ gh-dojo tracks its own development with gh-dojo, on a public
 leave are on the
 [issues](https://github.com/Trum-ok/gh-dojo/issues?q=is%3Aissue), and
 [new ones](https://github.com/Trum-ok/gh-dojo/issues/new/choose) are welcome. The
-process is [`.github/dojo.toml`](.github/dojo.toml), and its agents read
-the skill [`agent install`](docs/commands.md#agent-install) generated from it,
-[`.claude/skills/gh-dojo/SKILL.md`](.claude/skills/gh-dojo/SKILL.md). The
+process is [`.github/dojo.toml`](.github/dojo.toml). From it,
+[`agent install`](docs/commands.md#agent-install) generates the
+[Claude Code skill](.claude/skills/gh-dojo/SKILL.md) and the board
+instructions in [`AGENTS.md`](AGENTS.md) for Codex. The
 config (`version = 1`) and the JSON output (`schema_version: 1`) are
 versioned. See the [releases](https://github.com/Trum-ok/gh-dojo/releases);
 what comes next, such as hooks for verbs or several agents on one board, is

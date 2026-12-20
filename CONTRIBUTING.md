@@ -410,14 +410,12 @@ into issues (verb `when` lines and comment templates) come from the config.
 gh-dojo tracks its own development on its board with the repository's
 [`.github/dojo.toml`](.github/dojo.toml): issues are created and moved only
 through `gh dojo`. `Ready` means committed to `main`; `Done` means released.
-Agents load the rules from
-[`.claude/skills/gh-dojo/SKILL.md`](.claude/skills/gh-dojo/SKILL.md), which
-`gh dojo agent install` generates from the config and the notes in
-[`.github/dojo-notes.md`](.github/dojo-notes.md), such as filing every
-inconvenience as a `dogfood` issue right away. Never edit the skill: change
-the config or the notes and run `make agent`, which uses the build of your
-branch. So does CI's `agent install --check`, so a change to the generated
-text, the notes or the config needs `make agent` too. The marker names the
+`gh dojo agent install` generates the [Claude Code skill](.claude/skills/gh-dojo/SKILL.md)
+and the board section of [`AGENTS.md`](AGENTS.md) for Codex from the config
+and [project notes](.github/dojo-notes.md). Keep hand-written Codex
+instructions outside the generated markers. When changing the config,
+notes or generator, run `make agent` to refresh both files with the build
+of your branch. CI checks both with `agent install --check`. The marker names the
 last release tag, not the `git describe` of your uncommitted build; a version
 alone never makes `--check` fail.
 
