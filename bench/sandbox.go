@@ -174,7 +174,7 @@ type state struct {
 const stateFields = `number title state stateReason
   labels(first: 20) { nodes { name } }
   blockedBy(first: 20) { nodes { number } }
-  comments(first: 50) { nodes { body } }
+  comments(first: 50) { nodes { body } pageInfo { hasNextPage } }
   projectItems(first: 20) { nodes { project { id } fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } }`
 
 type stateNode struct {
@@ -184,7 +184,10 @@ type stateNode struct {
 	StateReason *string
 	Labels      struct{ Nodes []struct{ Name string } }
 	BlockedBy   struct{ Nodes []struct{ Number int } }
-	Comments    struct{ Nodes []struct{ Body string } }
+	Comments    struct {
+		Nodes    []struct{ Body string }
+		PageInfo struct{ HasNextPage bool }
+	}
 	ProjectItem struct {
 		Nodes []struct {
 			Project          struct{ ID string }
@@ -193,7 +196,11 @@ type stateNode struct {
 	} `json:"projectItems"`
 }
 
-func (s *sandbox) toState(n stateNode) state {
+func (s *sandbox) toState(n stateNode) (state, error) {
+	// A duplicate could be on the next page. Do not grade a partial snapshot.
+	if n.Comments.PageInfo.HasNextPage {
+		return state{}, fmt.Errorf("#%d: incomplete comment list, cannot grade", n.Number)
+	}
 	st := state{Number: n.Number, Title: n.Title, State: n.State}
 	if n.StateReason != nil {
 		st.StateReason = *n.StateReason
@@ -215,7 +222,7 @@ func (s *sandbox) toState(n stateNode) state {
 			}
 		}
 	}
-	return st
+	return st, nil
 }
 
 // read returns the state of an issue.
@@ -231,7 +238,7 @@ func (s *sandbox) read(n int) (state, error) {
 	if out.Repository.Issue == nil {
 		return state{}, fmt.Errorf("read #%d: no such issue", n)
 	}
-	return s.toState(*out.Repository.Issue), nil
+	return s.toState(*out.Repository.Issue)
 }
 
 // issues returns the state of every issue in the repository, open or closed,
@@ -264,7 +271,11 @@ func (s *sandbox) issues(prefix string) ([]state, []string, error) {
 		page := out.Repository.Issues
 		for _, n := range page.Nodes {
 			if strings.HasPrefix(n.Title, prefix) {
-				states = append(states, s.toState(n.stateNode))
+				st, err := s.toState(n.stateNode)
+				if err != nil {
+					return nil, nil, err
+				}
+				states = append(states, st)
 				ids = append(ids, n.ID)
 			}
 		}
