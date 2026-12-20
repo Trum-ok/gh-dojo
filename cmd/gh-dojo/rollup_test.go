@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -278,5 +281,50 @@ func TestNewChild(t *testing.T) {
 	is.Parent = &parent
 	if _, ok := newChild(is, cfg); ok {
 		t.Error("newChild with the rollup off is ok")
+	}
+}
+
+// The fake keeps returning the original sub-issues after writes. Both
+// branches must contribute to #30 before it is planned, even in a dry run.
+func TestRollupMixedDepth(t *testing.T) {
+	for _, order := range [][]string{{"31", "41"}, {"41", "31"}} {
+		for _, dry := range []bool{false, true} {
+			args := append([]string{"done", "--json"}, order...)
+			if dry {
+				args = append(args, "--dry-run")
+			}
+			t.Run(strings.Join(args, "_"), func(t *testing.T) {
+				withConfig(t, rollupConfig)
+				f := &fakeBackend{issues: epic(func(m map[int]workflow.Issue) {
+					for _, n := range []int{30, 31, 40, 41} {
+						setStatus(m, n, "Ready", false)
+					}
+					setStatus(m, 42, "Done", true)
+				})}
+				withBackend(t, f)
+				var stdout, stderr bytes.Buffer
+				code := run(newRootCmd, args, &stdout, &stderr)
+				var result verbResult
+				if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || code != render.ExitOK || len(result.Parents) != 2 {
+					t.Fatalf("exit %d, decode %v\n%s%s", code, err, &stdout, &stderr)
+				}
+				for i, n := range []int{40, 30} {
+					parent := result.Parents[i]
+					ops := parent.Applied
+					if dry {
+						ops = parent.Planned
+					}
+					if parent.Number != n || len(ops) != 2 || ops[0].Op != "set_status" || ops[0].To != "Done" || ops[1].Op != "close" {
+						t.Errorf("want #%d to move to Done and close, got %s", n, &stdout)
+					}
+				}
+				if !slices.Equal(result.Parents[1].Of, []string{"acme/shop#31", "acme/shop#40"}) {
+					t.Errorf("unexpected contributors to #30: %v", result.Parents[1].Of)
+				}
+				if dry && f.attempts != 0 || !dry && f.attempts != 4 {
+					t.Errorf("unexpected write count %d", f.attempts)
+				}
+			})
+		}
 	}
 }

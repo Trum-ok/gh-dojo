@@ -208,7 +208,7 @@ func runRelease(cmd *cobra.Command, ref string, o *releaseOpts) error {
 	// in a final status and those not ready.
 	b.Before = func(items []*batch.Item) []*batch.Item {
 		n := len(items)
-		items = res.ready(v, res.settled(items))
+		items = res.ready(v, res.settled(v, items))
 		if !b.JSON {
 			fmt.Fprintln(out, res.head(n))
 			for _, line := range []string{res.revertedLine(), res.excludedLine(), res.closedLine(), res.notReadyLine(v)} {
@@ -228,19 +228,20 @@ func runRelease(cmd *cobra.Command, ref string, o *releaseOpts) error {
 	}
 	// The parents the rollup moves, after the issues' lines (a dry run's
 	// plans), before the warnings and the summary.
+	children := itemChildren(items, o.dryRun, res.closedChildren...)
+	inRun := itemRefs(items)
+	for _, ref := range excluded { // An excluded issue may itself be a parent.
+		inRun = append(inRun, fullRef(ref.In(def)))
+	}
 	res.parents = newRollup(cfg, be, def, o.dryRun, cmd.ErrOrStderr()).
-		run(ctx, itemChildren(items, o.dryRun), itemRefs(items), out, b.JSON)
+		run(ctx, children, inRun, out, b.JSON)
 	if w := res.readPending(ctx, be, v, o.args); w != "" {
 		render.Warn(cmd.ErrOrStderr(), "%s", w)
 		res.skipWarnings = append(res.skipWarnings, w)
 	}
-	wrote := slices.ContainsFunc(items, (*batch.Item).Wrote)
-	var summary error
-	if len(items) > 0 { // none: the head line said why
-		summary = b.Summary(items, o.dryRun)
-	}
+	wrote, summary := batchSummary(b, items, res.parents, o.dryRun)
 	return emitWrite(cmd, res.json(v.Name, backendRepo(be), o.dryRun, items, append(warnings, res.skipWarnings...)),
-		func(io.Writer) {}, withRollupErr(summary, res.parents, wrote), wrote || parentsWrote(res.parents))
+		func(io.Writer) {}, summary, wrote)
 }
 
 // releaseVerb is the verb --verb names: any verb but one that needs an
@@ -448,8 +449,9 @@ type releaseRun struct {
 	// or close, by --exclude, then once read a number a commit message
 	// names that is no issue, or an issue not ready for the verb or closed
 	// in a final status.
-	skipped      []releaseSkipped
-	skipWarnings []string
+	skipped        []releaseSkipped
+	skipWarnings   []string
+	closedChildren []rollupChild // already finished, but their parents may still need a retry
 	// waiting are the statuses where finished work waits for this
 	// release (releaseWaiting), pending the issues in them it does not
 	// include (readPending).
@@ -552,13 +554,20 @@ func (r *releaseRun) skippedLine(label, reason string, about func(releaseSkipped
 // (StatusAutomated), such as "Item closed" moving an issue closed by
 // "Fixes #12" from In progress to Done, did not go through the process:
 // it stays with the verb, which refuses it or repeats, as before.
-func (r *releaseRun) settled(items []*batch.Item) []*batch.Item {
+func (r *releaseRun) settled(v config.Verb, items []*batch.Item) []*batch.Item {
 	var out []*batch.Item
 	for _, it := range items {
 		is := it.Issue
 		if is == nil || !is.Closed || !is.OnBoard || is.StatusAutomated || !config.HasStatus(r.final, is.Status) {
 			out = append(out, it)
 			continue
+		}
+		// A previous run may have stopped after closing this child. Use its
+		// observed state for the rollup without repeating any verb effects.
+		if config.SameStatus(v.To, is.Status) || v.To == "" && v.Close != "" && v.Close == is.StateReason {
+			if child, ok := planChild(&workflow.Plan{}, is); ok {
+				r.closedChildren = append(r.closedChildren, child)
+			}
 		}
 		r.skipped = append(r.skipped, releaseSkipped{found: r.foundOf(it.Ref), reason: skipClosed, onBoard: true, status: is.Status})
 	}

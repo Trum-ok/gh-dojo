@@ -36,12 +36,22 @@ func runBatch(cmd *cobra.Command, cfg *config.Config, v config.Verb, refs []issu
 	// before the summary.
 	parents := newRollup(cfg, be, def, dryRun, cmd.ErrOrStderr()).
 		run(cmd.Context(), itemChildren(items, dryRun), itemRefs(items), cmd.OutOrStdout(), jsonMode(cmd))
-	wrote := slices.ContainsFunc(items, (*batch.Item).Wrote)
+	wrote, summary := batchSummary(b, items, parents, dryRun)
 	repo := backendRepo(be)
 	// The text was printed issue by issue as it went; JSON comes at the
 	// end, for every issue, also when the summary is an error.
-	return emitWrite(cmd, verbJSON(v.Name, repo, dryRun, items).withParents(parents, repo), func(io.Writer) {},
-		withRollupErr(b.Summary(items, dryRun), parents, wrote), wrote || parentsWrote(parents))
+	return emitWrite(cmd, verbJSON(v.Name, repo, dryRun, items).withParents(parents, repo), func(io.Writer) {}, summary, wrote)
+}
+
+// batchSummary includes parent failures and confirmed writes even when
+// release skipped every issue and only its parents needed work.
+func batchSummary(b *batch.Run, items []*batch.Item, parents []*parentRun, dry bool) (bool, error) {
+	var summary error
+	if len(items) > 0 {
+		summary = b.Summary(items, dry)
+	}
+	wrote := slices.ContainsFunc(items, (*batch.Item).Wrote)
+	return wrote || parentsWrote(parents), withRollupErr(summary, parents, wrote)
 }
 
 // newBatchRun prepares a run of verb v on several issues through be; def

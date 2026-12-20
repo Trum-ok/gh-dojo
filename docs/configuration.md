@@ -210,6 +210,10 @@ gh-dojo reads (100, GitHub's limit), or with an open one whose status could
 not be read, is left as it is with a warning. A parent the command ran its verb on
 itself (`gh dojo start 40 41`) is left to that verb.
 
+When a batch changes a child and a grandchild of the same issue, the
+rollup updates the intermediate parent first. The shared ancestor sees
+both results, whatever the order of the arguments.
+
 The rollup costs one read per parent and one write per parent that moves.
 Its line follows the issues', `#40 Backlog → In progress (parent of #41)`;
 `--dry-run` prints its plan. When a parent's write fails after the issue's
