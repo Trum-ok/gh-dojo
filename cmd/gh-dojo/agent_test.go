@@ -179,6 +179,19 @@ func TestAgentConfigs(t *testing.T) {
 	}
 }
 
+func TestAgentVerbTable(t *testing.T) {
+	dir := withRepo(t, dojoConfig+`
+[verbs.start]
+when = "pick A | B"
+`, nil)
+	if code, out := runOut("agent", "install"); code != render.ExitOK {
+		t.Fatalf("exit code = %d\n%s", code, out)
+	}
+	if !strings.Contains(readRepoFile(t, dir, skillPath), "| `start` | pick A \\| B |") {
+		t.Error("unescaped delimiter in the verb table")
+	}
+}
+
 // shippedVerb is a verb for an issue opened for work already shipped:
 // Backlog → Done, as in this repository's own config.
 const shippedVerb = `[verbs.shipped]
@@ -355,7 +368,7 @@ func TestAgentErrors(t *testing.T) {
 		{"notes_marker", dojoConfig + "[agent]\nnotes = \"notes.md\"\n",
 			map[string]string{"notes.md": "x\n<!-- gh-dojo:end -->\n"}, nil, render.ExitUsage},
 		{"args", dojoConfig, nil, []string{"extra"}, render.ExitUsage},
-		{"description_long", dojoConfig + "[agent]\ndescription = \"" + strings.Repeat("Also now. ", 80) + "\"\n", nil, nil, render.ExitUsage},
+		{"description_long", dojoConfig + "[agent]\ndescription = \"" + strings.Repeat("Also now. ", 110) + "\"\n", nil, nil, render.ExitUsage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

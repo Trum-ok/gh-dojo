@@ -59,7 +59,7 @@ require = ["comment"]
 comment = "Already shipped: {comment}"
 
 [verbs.plan]
-when = "the issue moves to another stage"
+when = "set or clear the milestone"
 from = ["Backlog", "In progress", "Waiting", "Ready"]
 milestone = "{milestone}"
 
@@ -67,7 +67,7 @@ milestone = "{milestone}"
 [agent]
 targets = ["claude", "agents-md"]
 notes = ".github/dojo-notes.md"
-description = "Also load it when you notice an inconvenience in gh-dojo itself: it becomes a dogfood issue right away."
+description = "Also load when encountering any gh-dojo inconvenience."
 
 # gh dojo release: we commit to main without pull requests and write `Refs #N`
 # in commits, so besides GitHub's closing keywords release also looks for `Refs`.

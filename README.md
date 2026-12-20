@@ -177,7 +177,7 @@ configs to start from are in [`examples/`](examples).
 
 **Why a CLI and not an MCP server?** Coding agents already have a shell, so
 there is no server to run and no tool schemas in the context: the agent
-reads a skill of about 1.3k tokens and runs short commands.
+reads a short skill generated from the project config and runs short commands.
 
 **Will it touch what I didn't ask for?** gh-dojo changes issues, never the
 board's own settings, and every command that writes takes `--dry-run`, which

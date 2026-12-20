@@ -446,7 +446,7 @@ on an error, with safe repeats. This repository's own
 [`.claude/skills/gh-dojo/SKILL.md`](../.claude/skills/gh-dojo/SKILL.md) is
 an example.
 
-The skill's `description` names the repository, the board and the verbs,
+The skill's `description` names the repositories and when to load the skill,
 and [`[agent] description`](configuration.md#agent) adds to it. The
 markdown file [`[agent] notes`](configuration.md#agent) names is appended
 as it is, in the project's language, for what the config cannot say.

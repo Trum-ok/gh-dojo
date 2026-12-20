@@ -83,6 +83,8 @@ type processExitCodeJSON struct {
 	Next    string `json:"next"`
 }
 
+const milestoneArgEffect = "sets the --" + config.ArgMilestone + " milestone"
+
 // verbChecks and verbEffects say, in order, what a verb checks and does
 // beyond its from → to and its arguments, as short phrases joined into its
 // describe line. Each returns "" when the verb does not have the key. A new
@@ -151,7 +153,7 @@ var (
 		func(_ *config.Config, v config.Verb) string {
 			switch {
 			case v.MilestoneArg:
-				return "sets the --" + config.ArgMilestone + " milestone"
+				return milestoneArgEffect
 			case v.Milestone != "":
 				return "sets milestone " + v.Milestone
 			}
